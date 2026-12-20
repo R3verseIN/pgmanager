@@ -85,20 +85,19 @@ All `/api/*` routes require Basic auth. `GET /health` is public.
 ```bash
 # UI
 cd backend/ui
-bun install
+bun install --frozen-lockfile
 bun run build
 
-# Local API
-cd backend
-pip install -r requirements.txt
-# requires the env vars from docker-compose.yml and a built UI in backend/static
-uvicorn app.main:app --reload --port 8080
+# Backend — uv manages the environment and the lockfile
+uv sync --all-extras
+uv run uvicorn backend.main:app --reload --port 8080
 ```
 
-Run the end-to-end suite:
+Tests:
 
 ```bash
-make test-e2e
+make test        # local tests, no Docker
+make test-e2e    # full stack in Docker
 ```
 
 ## License

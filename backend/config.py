@@ -34,7 +34,9 @@ SECRET_PATH = DATA_DIR / "pgmanager-password"
 SHARED_DIR = Path("/etc/pgbouncer/shared")
 HBA_PATH = SHARED_DIR / "pg_hba.conf"
 
-# Static React build
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+# Static React build. STATIC_DIR is explicit so tests can point at a temp build.
+STATIC_DIR = Path(
+    os.environ.get("STATIC_DIR", str(Path(__file__).resolve().parent / "static"))
+)
 
 PROTECTED_DATABASES = frozenset({"postgres", "template0", "template1", "pgmanager"})

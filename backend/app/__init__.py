@@ -1,1 +1,0 @@
-"""Simplified pgmanager backend."""

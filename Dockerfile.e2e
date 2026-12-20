@@ -1,11 +1,10 @@
-FROM python:3.13-alpine
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
-RUN apk add --no-cache gcc musl-dev libpq-dev
+COPY pyproject.toml uv.lock ./
+COPY backend ./backend
+COPY tests ./tests
+RUN uv sync --frozen --all-extras
 
-WORKDIR /tests
-COPY tests/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY tests/ .
-
-CMD ["pytest", "-v", "--tb=short"]
+CMD ["uv", "run", "--all-extras", "pytest", "tests/e2e", "-v", "--tb=short"]

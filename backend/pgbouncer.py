@@ -47,16 +47,20 @@ def reload() -> None:
         connection.close()
 
 
-def sync() -> None:
-    users = db.run(
-        "SELECT username, database_name FROM managed_users ORDER BY username"
-    )
+def render_hba(users: list[tuple[str, str]]) -> str:
+    """Build the complete HBA file for a list of (username, database) pairs."""
     lines = [BASE_RULES]
     for username, database_name in users:
         lines.append(f"host {database_name} {username} 0.0.0.0/0 scram-sha-256")
         lines.append(f"host {database_name} {username} ::0/0 scram-sha-256")
     lines.append("host all all 0.0.0.0/0 reject")
     lines.append("host all all ::0/0 reject")
+    return "\n".join(lines) + "\n"
 
-    config.HBA_PATH.write_text("\n".join(lines) + "\n")
+
+def sync() -> None:
+    users = db.run(
+        "SELECT username, database_name FROM managed_users ORDER BY username"
+    )
+    config.HBA_PATH.write_text(render_hba(users))
     reload()

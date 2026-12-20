@@ -9,7 +9,8 @@ up:
 down:
 	docker compose down
 
-test: test-e2e
+test:
+	uv run pytest tests --ignore=tests/e2e
 
 test-e2e:
 	docker compose -f docker-compose.test.yml -p pgtest up --build --abort-on-container-exit --exit-code-from e2e e2e
