@@ -58,7 +58,7 @@ export default function Tabs<T extends string>({
 
   return (
     <>
-      <div className="mb-5 overflow-x-auto border-b border-white/[0.07]">
+      <div className="mb-5 overflow-x-auto overflow-y-hidden border-b border-white/[0.07]">
         <div
           ref={listRef}
           role="tablist"
@@ -89,7 +89,7 @@ export default function Tabs<T extends string>({
                 {tab.badge}
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-x-2 -bottom-px h-[2px] rounded-full transition ${
+                  className={`pointer-events-none absolute inset-x-2 bottom-0 h-[2px] rounded-full transition ${
                     selected ? "bg-accent" : "bg-transparent"
                   }`}
                 />
