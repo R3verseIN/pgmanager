@@ -9,12 +9,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
 from pydantic import BaseModel
 
-from . import config, db, pgbouncer
+from . import config, db, pgbouncer, ratelimit
 
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 SESSION_COOKIE = "pgmanager_session"
@@ -34,6 +34,29 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="pgmanager", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or path in ("/api/config", "/health"):
+        return await call_next(request)
+
+    if path == "/api/auth/login":
+        key = f"ip:{request.client.host if request.client else 'unknown'}"
+        allowed = ratelimit.check(key, ratelimit.LOGIN_LIMIT, ratelimit.LOGIN_WINDOW)
+    else:
+        token = request.cookies.get(SESSION_COOKIE)
+        key = f"session:{token}" if token else f"ip:{request.client.host if request.client else 'unknown'}"
+        allowed = ratelimit.check(key, ratelimit.API_LIMIT, ratelimit.API_WINDOW)
+
+    if not allowed:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"detail": "Too many requests"},
+            headers={"Retry-After": "60"},
+        )
+    return await call_next(request)
 
 
 def _prune_expired_sessions() -> None:

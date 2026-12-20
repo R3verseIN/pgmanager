@@ -93,6 +93,10 @@ Set `PGMANAGER_HOST=127.0.0.1:5432` so copied connection strings match the local
 
 Account passwords are not stored. Copy the full connection string right after creating or resetting an account.
 
+## Rate limiting
+
+The web UI/API has an in-memory sliding-window rate limiter: login is capped at 10/minute per peer IP, and other `/api/*` routes at 120/minute per session. Exceeding a limit returns `429` with a `Retry-After` header. Counters are per-process and reset on restart; `/health` and `/api/config` are exempt. PostgreSQL/PgBouncer traffic is not rate limited by this — PgBouncer uses its own connection limits.
+
 ## TLS certificate
 
 On first boot, a self-signed certificate is generated into the data volume (valid 10 years). On every later start it is checked and **regenerated only if missing or expired**. SANs include `localhost`, `pgmanager`, `pgbouncer`, `haproxy`, `app`, `127.0.0.1`, and the host IP. The app serves HTTPS with it; PgBouncer requires TLS with it. No renewal job — if you wipe the volume, the browser warning simply returns once.

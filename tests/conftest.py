@@ -24,7 +24,15 @@ os.environ.setdefault("COMPOSE_PROFILES", "lan")
 os.environ.setdefault("NETWORK_EXTERNAL", "true")
 os.environ.setdefault("PGMANAGER_HOST", "")
 
+from backend import ratelimit  # noqa: E402
 from backend.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limits():
+    ratelimit.reset()
+    yield
+    ratelimit.reset()
 
 
 @pytest.fixture
