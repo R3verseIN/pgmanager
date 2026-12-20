@@ -51,6 +51,26 @@ NETWORK_EXTERNAL = boolean("NETWORK_EXTERNAL")
 # the cloudflared profile is active.
 PGMANAGER_HOST = os.getenv("PGMANAGER_HOST", "")
 
+# S3 backup storage. The core variables are an all-or-nothing group: leave
+# every one unset to disable backups (the panel still runs), or set them all.
+# A partial group is a misconfiguration and fails loudly at startup.
+# S3_ENDPOINT_URL stays optional (empty = AWS S3) for S3-compatible stores.
+S3_REQUIRED_VARS = ("S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY")
+_s3_present = [name for name in S3_REQUIRED_VARS if os.getenv(name)]
+BACKUP_ENABLED = len(_s3_present) == len(S3_REQUIRED_VARS)
+if _s3_present and not BACKUP_ENABLED:
+    _missing = [name for name in S3_REQUIRED_VARS if name not in _s3_present]
+    raise RuntimeError(
+        "S3 backup settings are incomplete: missing "
+        + ", ".join(_missing)
+        + " (set every S3 variable, or leave them all unset to disable backups)"
+    )
+S3_BUCKET = os.getenv("S3_BUCKET", "")
+S3_REGION = os.getenv("S3_REGION", "")
+S3_ACCESS_KEY_ID = os.getenv("S3_ACCESS_KEY_ID", "")
+S3_SECRET_ACCESS_KEY = os.getenv("S3_SECRET_ACCESS_KEY", "")
+S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+
 # Which access paths are enabled, derived from the same values Compose uses.
 ENABLE_LAN = "lan" in _profiles
 ENABLE_CLOUDFLARED = "cloudflared" in _profiles
@@ -67,6 +87,12 @@ SECRET_PATH = DATA_DIR / "pgmanager-password"
 # Shared volume with the PgBouncer container
 SHARED_DIR = Path("/etc/pgbouncer/shared")
 HBA_PATH = SHARED_DIR / "pg_hba.conf"
+
+# pgconfig volume: manager-owned configuration files shared by features that
+# need durable settings outside PostgreSQL (currently backup schedules).
+# Mounted only into the app container; reused by future features.
+CONFIG_DIR = Path(os.environ.get("PGCONFIG_DIR", "/etc/pgmanager"))
+BACKUP_SCHEDULES_PATH = CONFIG_DIR / "backup-schedules.json"
 
 # Static React build. STATIC_DIR is explicit so tests can point at a temp build.
 STATIC_DIR = Path(

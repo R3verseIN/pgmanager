@@ -12,9 +12,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import config, db, pgbouncer, ratelimit
+from . import backup, config, db, pgbouncer, ratelimit
 
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 SESSION_COOKIE = "pgmanager_session"
@@ -30,7 +30,11 @@ async def lifespan(_: FastAPI):
         raise RuntimeError(f"UI assets missing: {config.STATIC_DIR / 'assets'}")
     db.init_schema()
     pgbouncer.sync()
-    yield
+    backup.start_scheduler()
+    try:
+        yield
+    finally:
+        backup.stop_scheduler()
 
 
 app = FastAPI(title="pgmanager", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -298,6 +302,150 @@ def delete_user(username: str) -> dict[str, bool]:
     return {"ok": True}
 
 
+class BackupScheduleRequest(BaseModel):
+    interval_minutes: int = Field(ge=1)
+    keep: int = Field(ge=1)
+
+
+class RestoreRequest(BaseModel):
+    database: str
+    key: str
+
+
+def _http_for_backup(cause: backup.BackupError) -> HTTPException:
+    if isinstance(cause, backup.BackupDisabledError):
+        code = status.HTTP_503_SERVICE_UNAVAILABLE
+    elif isinstance(cause, backup.BackupConflictError):
+        code = status.HTTP_409_CONFLICT
+    elif isinstance(cause, backup.BackupNotFoundError):
+        code = status.HTTP_404_NOT_FOUND
+    else:
+        code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    return HTTPException(code, str(cause))
+
+
+def _check_backup_database(name: str) -> str:
+    name = check_name(name, "database name")
+    if name in config.PROTECTED_DATABASES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database is protected")
+    return name
+
+
+def _require_backup_database_exists(name: str) -> None:
+    if not db.run(
+        "SELECT 1 FROM pg_database WHERE datname = %s AND datistemplate = false",
+        (name,),
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Database not found")
+
+
+@app.get("/api/backups/config", dependencies=[Depends(require_session)])
+def backup_config() -> dict[str, object]:
+    if not config.BACKUP_ENABLED:
+        return {"enabled": False, "schedules": {}}
+    try:
+        return {"enabled": True, "schedules": backup.get_schedules()}
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+
+
+@app.put(
+    "/api/backups/schedules/{database}",
+    dependencies=[Depends(require_session)],
+)
+def save_backup_schedule(database: str, req: BackupScheduleRequest) -> dict[str, object]:
+    try:
+        backup.require_enabled()
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    database = _check_backup_database(database)
+    _require_backup_database_exists(database)
+    try:
+        entry = backup.save_schedule(database, req.interval_minutes, req.keep)
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    return {"database": database, **entry}
+
+
+@app.delete(
+    "/api/backups/schedules/{database}",
+    dependencies=[Depends(require_session)],
+)
+def delete_backup_schedule(database: str) -> dict[str, bool]:
+    try:
+        backup.require_enabled()
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    database = _check_backup_database(database)
+    try:
+        deleted = backup.delete_schedule(database)
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    if not deleted:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"No backup schedule configured for database '{database}'",
+        )
+    return {"ok": True}
+
+
+@app.post(
+    "/api/backups/schedules/{database}/run",
+    dependencies=[Depends(require_session)],
+)
+def run_backup_now(database: str) -> dict[str, str]:
+    try:
+        backup.require_enabled()
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    database = _check_backup_database(database)
+    _require_backup_database_exists(database)
+    try:
+        if database not in backup.get_schedules():
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                f"No backup schedule configured for database '{database}'",
+            )
+        key = backup.run_backup(database)
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    return {"key": key}
+
+
+@app.get("/api/backups", dependencies=[Depends(require_session)])
+def list_backups() -> list[dict[str, object]]:
+    try:
+        return backup.list_backups()
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+
+
+@app.post("/api/backups/restore", dependencies=[Depends(require_session)])
+def restore_backup(req: RestoreRequest) -> dict[str, object]:
+    try:
+        backup.require_enabled()
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    database = _check_backup_database(req.database)
+    if not req.key.startswith(f"{database}/") or not req.key.endswith(".dump"):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Invalid backup key for database '{database}'",
+        )
+    try:
+        key = backup.restore_backup(database, req.key)
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+    try:
+        pgbouncer.sync()
+    except Exception as cause:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            f"Restore completed, but PgBouncer sync failed: {cause}",
+        ) from cause
+    return {"ok": True, "database": database, "key": key}
+
+
 @app.get("/health", include_in_schema=False)
 def health() -> dict[str, bool]:
     return {"ok": True}
@@ -310,6 +458,7 @@ def public_config() -> dict[str, object]:
         "enable_cloudflared": config.ENABLE_CLOUDFLARED,
         "enable_network": config.ENABLE_NETWORK,
         "cloudflared_host": config.PGMANAGER_HOST,
+        "backup_enabled": config.BACKUP_ENABLED,
     }
 
 

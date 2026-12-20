@@ -30,6 +30,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbouncer_shared:/etc/pgbouncer/shared
+      - pgconfig:/etc/pgmanager
     depends_on:
       db:
         condition: service_healthy
@@ -80,4 +81,5 @@ networks:
 
 volumes:
   pgdata:
+  pgconfig:
   pgbouncer_shared:

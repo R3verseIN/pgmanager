@@ -32,6 +32,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbouncer_shared:/etc/pgbouncer/shared
+      - pgconfig:/etc/pgmanager
     healthcheck:
       test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://localhost:8080/health', context=ssl._create_unverified_context())"]
       interval: 3s
@@ -86,4 +87,5 @@ services:
 
 volumes:
   pgdata:
+  pgconfig:
   pgbouncer_shared:

@@ -33,4 +33,25 @@ case ",$COMPOSE_PROFILES," in
         ;;
 esac
 
-echo "validate-env: profiles='$COMPOSE_PROFILES' network_external=$NETWORK_EXTERNAL"
+# S3 backups are all-or-nothing: leave every S3 value unset to disable the
+# backup/restore features, or set bucket, region, and both keys. A partial
+# group is a misconfiguration, never a silent guess. S3_ENDPOINT_URL is
+# optional (empty = AWS S3) and does not count toward the group.
+S3_SET_COUNT=0
+S3_MISSING=""
+for var in S3_BUCKET S3_REGION S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
+    eval "_value=\${$var:-}"
+    if [ -n "$_value" ]; then
+        S3_SET_COUNT=$((S3_SET_COUNT + 1))
+    else
+        S3_MISSING="$S3_MISSING $var"
+    fi
+done
+if [ "$S3_SET_COUNT" -ne 0 ] && [ "$S3_SET_COUNT" -ne 4 ]; then
+    echo "validate-env: S3 backup settings are incomplete, missing:$S3_MISSING (set all S3 variables or leave them all unset)" >&2
+    exit 1
+fi
+BACKUP_STORAGE=disabled
+[ "$S3_SET_COUNT" -eq 4 ] && BACKUP_STORAGE=s3
+
+echo "validate-env: profiles='$COMPOSE_PROFILES' network_external=$NETWORK_EXTERNAL backup_storage=$BACKUP_STORAGE"

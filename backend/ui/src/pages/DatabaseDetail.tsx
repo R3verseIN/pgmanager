@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { messageOf } from "../api";
 import AccountRow from "../components/AccountRow";
+import BackupSection from "../components/BackupSection";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CreateDrawer from "../components/CreateDrawer";
 import EmptyState from "../components/EmptyState";
@@ -232,6 +233,8 @@ export default function DatabaseDetail() {
           </div>
         )}
       </section>
+
+      <BackupSection database={name} />
 
       <section className="rounded-xl border border-red-400/20 bg-red-400/[0.03] px-6 py-5">
         <h2 className="text-[18px] font-semibold text-red-300">Danger zone</h2>

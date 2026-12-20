@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Database, LayoutDashboard, LogOut, Users } from "lucide-react";
+import { Database, LayoutDashboard, LogOut, RotateCcw, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
@@ -52,6 +52,10 @@ export default function Shell({ children }: { children: ReactNode }) {
             <Database size={16} aria-hidden="true" className="shrink-0" />
             Databases
             <CountBadge count={databases?.length ?? null} />
+          </NavLink>
+          <NavLink to="/restore" className={navClass}>
+            <RotateCcw size={16} aria-hidden="true" className="shrink-0" />
+            Restore
           </NavLink>
           <NavLink to="/users" className={navClass}>
             <Users size={16} aria-hidden="true" className="shrink-0" />

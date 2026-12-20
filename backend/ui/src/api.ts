@@ -77,6 +77,7 @@ export interface AppConfig {
   enable_cloudflared: boolean;
   enable_network: boolean;
   cloudflared_host: string | null;
+  backup_enabled: boolean;
 }
 
 export function getConfig(): Promise<AppConfig> {
@@ -127,5 +128,74 @@ export function resetUserPassword(username: string, password: string): Promise<v
 export function deleteUser(username: string): Promise<void> {
   return request<void>(`/api/users/${encodeURIComponent(username)}`, {
     method: "DELETE",
+  });
+}
+
+export interface BackupSchedule {
+  interval_minutes: number;
+  keep: number;
+  last_run_at: string | null;
+  last_attempt_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+}
+
+export interface BackupConfig {
+  enabled: boolean;
+  schedules: Record<string, BackupSchedule>;
+}
+
+export function getBackupConfig(): Promise<BackupConfig> {
+  return request<BackupConfig>("/api/backups/config");
+}
+
+export function saveBackupSchedule(
+  database: string,
+  intervalMinutes: number,
+  keep: number,
+): Promise<BackupSchedule & { database: string }> {
+  return request<BackupSchedule & { database: string }>(
+    `/api/backups/schedules/${encodeURIComponent(database)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ interval_minutes: intervalMinutes, keep }),
+    },
+  );
+}
+
+export function deleteBackupSchedule(database: string): Promise<void> {
+  return request<void>(
+    `/api/backups/schedules/${encodeURIComponent(database)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function runBackupNow(database: string): Promise<{ key: string }> {
+  return request<{ key: string }>(
+    `/api/backups/schedules/${encodeURIComponent(database)}/run`,
+    { method: "POST" },
+  );
+}
+
+export interface BackupObject {
+  key: string;
+  filename: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface BackupDatabase {
+  database: string;
+  backups: BackupObject[];
+}
+
+export function listBackups(): Promise<BackupDatabase[]> {
+  return request<BackupDatabase[]>("/api/backups");
+}
+
+export function restoreBackup(database: string, key: string): Promise<void> {
+  return request<void>("/api/backups/restore", {
+    method: "POST",
+    body: JSON.stringify({ database, key }),
   });
 }
