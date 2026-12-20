@@ -77,8 +77,10 @@ With `cloudflared` in `COMPOSE_PROFILES`, create one tunnel with two public host
 
 | Hostname | Type | URL |
 |----------|------|-----|
-| `panel.example.com` | HTTP | `https://app:8080` (TLS verification off for the self-signed cert) |
+| `panel.example.com` | HTTP | `https://app:8080` |
 | `db.example.com` | TCP | `tcp://pgbouncer:6432` |
+
+For the `panel.example.com` route, under **Additional application settings → TLS**, leave certificate verification **on** and set **Path to your custom CA certificate** to `/certs/pgmanager.crt`. This is the self-signed cert generated into the data volume and mounted read-only into cloudflared, so the tunnel trusts our own CA instead of disabling verification. Leave SNI empty and the handshake timeout at its default.
 
 On the client machine, install `cloudflared` and run:
 

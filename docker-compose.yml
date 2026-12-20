@@ -65,6 +65,8 @@ services:
     command: tunnel run --token ${TUNNEL_TOKEN}
     restart: unless-stopped
     profiles: [cloudflared]
+    volumes:
+      - pgdata:/certs:ro
     depends_on:
       app:
         condition: service_started
