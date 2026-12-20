@@ -5,19 +5,21 @@
 <h1 align="center">pgmanager</h1>
 
 <p align="center">
-  A tiny self-hosted tool to create PostgreSQL databases and users in front of PgBouncer.
+  A tiny self-hosted tool to create PostgreSQL databases and accounts in front of PgBouncer.
 </p>
 
 ---
 
 ## What it does
 
-- **Create a database** and **create a user** (username + password + database).
-- **Delete** either one.
-- The panel has one account from `.env` with a login page and a server-side session.
+- **Create a database** and **create an account** (username + password + database).
+- **Reset an account password** at any time.
+- Copy a ready-to-use **connection string** derived from the URL you opened the panel at.
+- **Delete** either one. Deleting a database also removes its accounts.
+- The panel is protected by one account from `.env` using a cookie-based session login.
 - One published port. HAProxy inspects each connection: web traffic goes to the panel, PostgreSQL traffic goes to PgBouncer. The raw database is never exposed.
 
-There are no roles, no multi-user accounts, no SQL console, no data browser, no backups, and no settings screens. Just the two operations you need.
+There are no roles, no sessions for panel users, no SQL console, no data browser, no backups, and no settings screens. Just the operations you need.
 
 ## Quick start
 
@@ -27,7 +29,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open **http://localhost:8081** and log in with the `username` / `password` from `.env`. Sessions last 12 hours or until you log out; restarting the app ends all sessions.
+Open **http://localhost:8081** and log in with the `username` / `password` from `.env`.
 
 ## Configuration
 
@@ -52,21 +54,23 @@ HAProxy routes connections by their first bytes: HTTP requests go to the app on 
 
 ## Connecting an application
 
-Create a database, then a user assigned to it. Connect with:
+Create a database, then create an account assigned to it. The UI shows a copyable connection string after you create or reset an account:
 
 ```
 postgresql://USER:PASSWORD@YOUR-HOST:8081/DATABASE?sslmode=disable
 ```
 
-Use the same port as the web UI. HAProxy sends PostgreSQL traffic to PgBouncer; PgBouncer uses `scram-sha-256` with an `auth_query` that reads live role password hashes from PostgreSQL, so a deleted user stops working immediately. Connections are plaintext — use `sslmode=disable`.
+The host and port come from the URL you used to open the panel. If you opened `http://192.168.1.10:8081`, the connection string uses `192.168.1.10:8081`. Use the same port as the web UI. HAProxy sends PostgreSQL traffic to PgBouncer; PgBouncer uses `scram-sha-256` with an `auth_query` that reads live role password hashes from PostgreSQL, so a deleted user or a reset password takes effect for new connections immediately. Connections are plaintext — use `sslmode=disable`.
 
-Created users may connect from **any IP**.
+Created accounts may connect from **any IP**.
+
+Account passwords are not stored. You can copy the full connection string right after creating or resetting an account, and copy a password-free template from a database's detail page at any time.
 
 ## Architecture
 
 ```
 Browser ──HTTP──────┐
-                    ├─ HAProxy :8081 ──HTTP─────▶ FastAPI :8080  (SPA + API)
+                     ├─ HAProxy :8081 ──HTTP─────▶ FastAPI :8080  (SPA + API)
 App client ──PG─────┘                └─PG bytes──▶ PgBouncer :6432 ──▶ db :5432
 ```
 
@@ -81,17 +85,15 @@ The app writes `pg_hba.conf` into a shared volume and sends `RELOAD` to PgBounce
 
 | Method | Path | Body | Description |
 |--------|------|------|-------------|
-| POST | `/api/auth/login` | `{"username", "password"}` | Log in; sets the session cookie |
-| POST | `/api/auth/logout` | — | Log out; invalidates the session |
-| GET | `/api/auth/session` | — | Check whether the session is valid |
 | GET | `/api/databases` | — | List databases |
 | POST | `/api/databases` | `{"name": "..."}` | Create database |
-| DELETE | `/api/databases/{name}` | — | Delete database |
-| GET | `/api/users` | — | List users |
-| POST | `/api/users` | `{"username", "password", "database"}` | Create user |
-| DELETE | `/api/users/{username}` | — | Delete user |
+| DELETE | `/api/databases/{name}` | — | Delete database and its accounts |
+| GET | `/api/users` | — | List accounts |
+| POST | `/api/users` | `{"username", "password", "database"}` | Create account |
+| PATCH | `/api/users/{username}/password` | `{"password": "..."}` | Reset account password |
+| DELETE | `/api/users/{username}` | — | Delete account |
 
-All `/api/*` routes except login require the session cookie. `GET /health` is public.
+All `/api/*` routes require a session cookie. `GET /health` is public.
 
 ## Development
 

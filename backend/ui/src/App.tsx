@@ -4,6 +4,7 @@ import Shell from "./components/Shell";
 import { ToastProvider } from "./components/Toast";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { DataProvider } from "./lib/data";
+import DatabaseDetail from "./pages/DatabaseDetail";
 import Databases from "./pages/Databases";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
@@ -17,6 +18,7 @@ function AuthedApp() {
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/databases" element={<Databases />} />
+            <Route path="/databases/:name" element={<DatabaseDetail />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

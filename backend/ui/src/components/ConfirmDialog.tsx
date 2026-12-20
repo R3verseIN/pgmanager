@@ -53,7 +53,7 @@ export default function ConfirmDialog({
           >
             {title}
           </h2>
-          <div id={descriptionId} className="mt-1.5 text-[13px] leading-relaxed text-zinc-400">
+          <div id={descriptionId} className="mt-1.5 text-[15px] leading-relaxed text-zinc-400">
             {description}
           </div>
         </div>
@@ -61,9 +61,9 @@ export default function ConfirmDialog({
 
       {requireText !== undefined && (
         <div className="mt-5">
-          <label htmlFor={inputId} className="text-[13px] text-zinc-300">
+          <label htmlFor={inputId} className="text-[15px] text-zinc-300">
             Type{" "}
-            <code className="font-mono text-[13px] text-zinc-100">{requireText}</code>{" "}
+            <code className="font-mono text-[15px] text-zinc-100">{requireText}</code>{" "}
             to confirm
           </label>
           <input

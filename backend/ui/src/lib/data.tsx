@@ -17,6 +17,7 @@ import {
   listDatabases,
   listUsers,
   messageOf,
+  resetUserPassword as apiResetUserPassword,
   type Database,
   type ManagedUser,
   type NewUser,
@@ -32,6 +33,7 @@ interface DataValue {
   createDatabase: (name: string) => Promise<void>;
   deleteDatabase: (name: string) => Promise<void>;
   createUser: (user: NewUser) => Promise<void>;
+  resetUserPassword: (username: string, password: string) => Promise<void>;
   deleteUser: (username: string) => Promise<void>;
 }
 
@@ -107,6 +109,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
 
+  const resetUserPassword = useCallback(
+    async (username: string, password: string) => {
+      await mutate(() => apiResetUserPassword(username, password));
+    },
+    [mutate],
+  );
+
   const deleteUser = useCallback(
     async (username: string) => {
       await mutate(() => apiDeleteUser(username));
@@ -124,6 +133,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createDatabase,
       deleteDatabase,
       createUser,
+      resetUserPassword,
       deleteUser,
     }),
     [
@@ -135,6 +145,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createDatabase,
       deleteDatabase,
       createUser,
+      resetUserPassword,
       deleteUser,
     ],
   );

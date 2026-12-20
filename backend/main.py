@@ -121,6 +121,10 @@ class UserRequest(BaseModel):
     database: str
 
 
+class PasswordRequest(BaseModel):
+    password: str
+
+
 @app.get("/api/databases", dependencies=[Depends(require_session)])
 def list_databases() -> list[dict[str, str]]:
     rows = db.run(
@@ -154,6 +158,9 @@ def delete_database(name: str) -> dict[str, bool]:
     if not db.run("SELECT 1 FROM pg_database WHERE datname = %s", (name,)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Database not found")
 
+    users = db.run(
+        "SELECT username FROM managed_users WHERE database_name = %s", (name,)
+    )
     db.run(
         """
         SELECT pg_terminate_backend(pid) FROM pg_stat_activity
@@ -162,6 +169,11 @@ def delete_database(name: str) -> dict[str, bool]:
         (name,),
     )
     db.run(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+    for (username,) in users:
+        role = sql.Identifier(username)
+        db.run(sql.SQL("DROP ROLE IF EXISTS {}").format(role))
+    if users:
+        db.run("DELETE FROM managed_users WHERE database_name = %s", (name,))
     pgbouncer.sync()
     return {"ok": True}
 
@@ -222,6 +234,23 @@ def create_user(req: UserRequest) -> dict[str, str]:
     )
     pgbouncer.sync()
     return {"username": username, "database": database}
+
+
+@app.patch("/api/users/{username}/password", dependencies=[Depends(require_session)])
+def reset_user_password(username: str, req: PasswordRequest) -> dict[str, bool]:
+    username = check_name(username, "username")
+    if not req.password:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password is required")
+    if not db.run("SELECT 1 FROM managed_users WHERE username = %s", (username,)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+
+    role = sql.Identifier(username)
+    db.run(
+        sql.SQL("ALTER ROLE {} PASSWORD {}").format(
+            role, sql.Literal(req.password)
+        )
+    )
+    return {"ok": True}
 
 
 @app.delete("/api/users/{username}", dependencies=[Depends(require_session)])

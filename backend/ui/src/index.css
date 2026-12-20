@@ -14,7 +14,7 @@
 
 @layer base {
   body {
-    @apply bg-ink font-sans text-[14px] leading-relaxed text-zinc-100 antialiased;
+    @apply bg-ink font-sans text-[16px] leading-relaxed text-zinc-100 antialiased;
   }
 
   ::selection {

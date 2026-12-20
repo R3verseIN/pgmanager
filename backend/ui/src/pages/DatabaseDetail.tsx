@@ -1,0 +1,304 @@
+import { useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  Copy,
+  Database,
+  Plus,
+  Settings2,
+  Trash2,
+} from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+
+import { messageOf } from "../api";
+import AccountRow from "../components/AccountRow";
+import ConfirmDialog from "../components/ConfirmDialog";
+import CreateDrawer from "../components/CreateDrawer";
+import EmptyState from "../components/EmptyState";
+import ErrorState from "../components/ErrorState";
+import ResetPasswordDrawer from "../components/ResetPasswordDrawer";
+import { SkeletonRows } from "../components/Skeleton";
+import { useToast } from "../components/Toast";
+import { copyText } from "../lib/clipboard";
+import { connectionEndpoint, buildConnectionTemplate } from "../lib/connection";
+import { useData } from "../lib/data";
+import { accountCountLabel } from "../lib/text";
+import { btnGhost, btnPrimary, cardClass, btnDangerOutline } from "../lib/ui";
+import { useCreateDrawer } from "../lib/useCreateDrawer";
+import type { ManagedUser } from "../api";
+
+export default function DatabaseDetail() {
+  const { name = "" } = useParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const drawer = useCreateDrawer();
+  const { databases, users, loading, error, refresh, deleteDatabase, deleteUser } =
+    useData();
+  const [pendingDelete, setPendingDelete] = useState<ManagedUser | null>(null);
+  const [pendingDbDelete, setPendingDbDelete] = useState(false);
+  const [resetAccount, setResetAccount] = useState<ManagedUser | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const databaseAccounts = useMemo(
+    () => (users ?? []).filter((user) => user.database === name),
+    [users, name],
+  );
+
+  const exists = databases?.some((database) => database.name === name) ?? false;
+  const endpoint = connectionEndpoint();
+  const connectionTemplate = buildConnectionTemplate(name);
+
+  async function copy(value: string, label: string) {
+    try {
+      await copyText(value);
+      toast.success(`${label} copied.`);
+    } catch (cause) {
+      toast.error(`Could not copy ${label.toLowerCase()}: ${messageOf(cause)}`);
+    }
+  }
+
+  async function confirmDeleteUser() {
+    if (pendingDelete === null || busy) return;
+    setBusy(true);
+    try {
+      await deleteUser(pendingDelete.username);
+      toast.success(`Account ${pendingDelete.username} deleted.`);
+      setPendingDelete(null);
+    } catch (cause) {
+      toast.error(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDeleteDatabase() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await deleteDatabase(name);
+      toast.success(`Database ${name} deleted.`);
+      navigate("/databases", { replace: true });
+    } catch (cause) {
+      toast.error(messageOf(cause));
+      setBusy(false);
+    }
+  }
+
+  if (loading && databases === null) {
+    return <SkeletonRows rows={3} />;
+  }
+
+  if (databases !== null && !exists) {
+    return (
+      <div>
+        <Link to="/databases" className={`${btnGhost} mb-6`}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to databases
+        </Link>
+        <ErrorState
+          message={`Database ${name} was not found. It may have been deleted.`}
+          onRetry={() => void refresh()}
+        />
+      </div>
+    );
+  }
+
+  if (error !== null && databases === null) {
+    return <ErrorState message={error} onRetry={() => void refresh()} />;
+  }
+
+  return (
+    <>
+      <div className="mb-6">
+        <Link to="/databases" className={`${btnGhost} mb-4`}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to databases
+        </Link>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
+              <Database size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="font-mono text-[22px] leading-tight font-semibold tracking-tight text-zinc-50">
+                {name}
+              </h1>
+              <p className="mt-0.5 text-[14px] text-zinc-500">
+                {accountCountLabel(databaseAccounts.length)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => drawer.open("user", name)}
+          >
+            <Plus size={15} aria-hidden="true" />
+            New account
+          </button>
+        </div>
+      </div>
+
+      <section className={`${cardClass} mb-6 overflow-hidden`}>
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-6 py-4">
+          <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight text-zinc-50">
+            <Settings2 size={15} aria-hidden="true" />
+            Connection
+          </h2>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={() => void copy(connectionTemplate, "Connection template")}
+          >
+            <Copy size={14} aria-hidden="true" />
+            <span className="hidden sm:inline">Copy template</span>
+          </button>
+        </div>
+        <div className="divide-y divide-white/[0.06]">
+          <div className="flex items-center gap-3 px-6 py-3">
+            <span className="w-28 shrink-0 text-[14px] text-zinc-500">Host</span>
+            <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
+              {endpoint.host}
+            </code>
+            <button
+              type="button"
+              className="text-zinc-500 transition hover:text-zinc-100"
+              aria-label="Copy host"
+              onClick={() => void copy(endpoint.host, "Host")}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex items-center gap-3 px-6 py-3">
+            <span className="w-28 shrink-0 text-[14px] text-zinc-500">Port</span>
+            <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
+              {endpoint.port}
+            </code>
+            <button
+              type="button"
+              className="text-zinc-500 transition hover:text-zinc-100"
+              aria-label="Copy port"
+              onClick={() => void copy(endpoint.port, "Port")}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex items-center gap-3 px-6 py-3">
+            <span className="w-28 shrink-0 text-[14px] text-zinc-500">Database</span>
+            <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
+              {name}
+            </code>
+            <button
+              type="button"
+              className="text-zinc-500 transition hover:text-zinc-100"
+              aria-label="Copy database name"
+              onClick={() => void copy(name, "Database name")}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <p className="border-t border-white/[0.06] px-6 py-3 text-[14px] leading-relaxed text-zinc-500">
+          Use the same host and port as this page. Passwords are not stored, so
+          copy the full connection string when you create or reset an account.
+        </p>
+      </section>
+
+      <section aria-label="Accounts" className="mb-6">
+        <h2 className="mb-3 text-[18px] font-semibold tracking-tight text-zinc-50">
+          Accounts
+        </h2>
+        {databaseAccounts.length === 0 ? (
+          <EmptyState
+            icon={Database}
+            title="No accounts for this database"
+            actionLabel="New account"
+            onAction={() => drawer.open("user", name)}
+          />
+        ) : (
+          <div className={`${cardClass} divide-y divide-white/[0.06] overflow-hidden`}>
+            {databaseAccounts.map((user) => (
+              <AccountRow
+                key={user.username}
+                user={user}
+                onReset={setResetAccount}
+                onDelete={setPendingDelete}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-red-400/20 bg-red-400/[0.03] px-6 py-5">
+        <h2 className="text-[18px] font-semibold text-red-300">Danger zone</h2>
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          <p className="min-w-0 flex-1 text-[15px] leading-relaxed text-zinc-400">
+            Deleting this database permanently removes all its tables and its{" "}
+            {accountCountLabel(databaseAccounts.length).toLowerCase()}. Accounts
+            lose access immediately.
+          </p>
+          <button
+            type="button"
+            className={btnDangerOutline}
+            aria-label={`Delete database ${name}`}
+            onClick={() => setPendingDbDelete(true)}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+            Delete database
+          </button>
+        </div>
+      </section>
+
+      {pendingDelete !== null && (
+        <ConfirmDialog
+          title="Delete account?"
+          description={
+            <>
+              The login{" "}
+              <code className="font-mono text-zinc-200">
+                {pendingDelete.username}
+              </code>{" "}
+              will be removed. Applications using it will lose access
+              immediately.
+            </>
+          }
+          confirmLabel="Delete account"
+          busy={busy}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void confirmDeleteUser()}
+        />
+      )}
+
+      {pendingDbDelete && (
+        <ConfirmDialog
+          title="Delete database?"
+          description={
+            <>
+              <code className="font-mono text-zinc-200">{name}</code> and all its
+              data will be permanently removed, along with{" "}
+              {accountCountLabel(databaseAccounts.length).toLowerCase()}. This
+              cannot be undone.
+            </>
+          }
+          confirmLabel="Delete database"
+          requireText={name}
+          busy={busy}
+          onCancel={() => setPendingDbDelete(false)}
+          onConfirm={() => void confirmDeleteDatabase()}
+        />
+      )}
+
+      <CreateDrawer
+        kind={drawer.kind}
+        presetDatabase={drawer.presetDatabase}
+        lockDatabase
+        onClose={drawer.close}
+        onSwitch={drawer.switchTo}
+      />
+
+      <ResetPasswordDrawer
+        account={resetAccount}
+        onClose={() => setResetAccount(null)}
+      />
+    </>
+  );
+}

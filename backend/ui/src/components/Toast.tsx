@@ -73,7 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 aria-hidden="true"
               />
             )}
-            <p className="min-w-0 flex-1 text-[13px] leading-snug text-zinc-100">
+            <p className="min-w-0 flex-1 text-[15px] leading-snug text-zinc-100">
               {toast.message}
             </p>
             <button

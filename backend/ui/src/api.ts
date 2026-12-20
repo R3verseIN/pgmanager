@@ -106,6 +106,13 @@ export function createUser(user: NewUser): Promise<void> {
   });
 }
 
+export function resetUserPassword(username: string, password: string): Promise<void> {
+  return request<void>(`/api/users/${encodeURIComponent(username)}/password`, {
+    method: "PATCH",
+    body: JSON.stringify({ password }),
+  });
+}
+
 export function deleteUser(username: string): Promise<void> {
   return request<void>(`/api/users/${encodeURIComponent(username)}`, {
     method: "DELETE",

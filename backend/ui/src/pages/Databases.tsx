@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Database, Plus, Search, Trash2, UserPlus } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { ChevronRight, Database, Plus, Search, Trash2, UserPlus } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { messageOf } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -11,7 +11,7 @@ import PageHeader from "../components/PageHeader";
 import { SkeletonRows } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { useData } from "../lib/data";
-import { userCountLabel } from "../lib/text";
+import { accountCountLabel } from "../lib/text";
 import { btnGhost, btnPrimary, cardClass, iconBtnDanger, inputClass } from "../lib/ui";
 import { useCreateDrawer } from "../lib/useCreateDrawer";
 
@@ -19,6 +19,7 @@ export default function Databases() {
   const { databases, users, loading, error, refresh, deleteDatabase } = useData();
   const toast = useToast();
   const drawer = useCreateDrawer();
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const [query, setQuery] = useState(() => params.get("q") ?? "");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
@@ -34,10 +35,13 @@ export default function Databases() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return (databases ?? []).filter(
-      (database) => needle === "" || database.name.toLowerCase().includes(needle),
-    );
-  }, [databases, query]);
+    const noAccounts = params.get("noaccounts") === "1";
+    return (databases ?? []).filter((database) => {
+      if (needle !== "" && !database.name.toLowerCase().includes(needle)) return false;
+      if (noAccounts && (userCounts.get(database.name) ?? 0) > 0) return false;
+      return true;
+    });
+  }, [databases, query, userCounts, params]);
 
   async function confirmDelete() {
     if (pendingDelete === null || busy) return;
@@ -116,20 +120,23 @@ export default function Databases() {
                 return (
                   <div
                     key={database.name}
-                    className="flex items-center gap-3.5 px-5 py-4 transition hover:bg-white/[0.02]"
+                    className="flex items-center gap-3.5 px-6 py-4 transition hover:bg-white/[0.02]"
                   >
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
                       <Database size={16} aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-[14px] font-medium text-zinc-100">
+                      <Link
+                        to={`/databases/${encodeURIComponent(database.name)}`}
+                        className="block truncate font-mono text-[16px] font-medium text-zinc-100 transition hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+                      >
                         {database.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-zinc-500">
+                      </Link>
+                      <p className="mt-0.5 text-[14px] text-zinc-500">
                         {count === 0 ? (
-                          <span className="text-amber-300/90">No users</span>
+                          <span className="text-amber-300/90">No accounts</span>
                         ) : (
-                          userCountLabel(count)
+                          accountCountLabel(count)
                         )}
                       </p>
                     </div>
@@ -139,8 +146,15 @@ export default function Databases() {
                       onClick={() => drawer.open("user", database.name)}
                     >
                       <UserPlus size={14} aria-hidden="true" />
-                      <span className="hidden sm:inline">New user</span>
+                      <span className="hidden sm:inline">New account</span>
                     </button>
+                    <Link
+                      to={`/databases/${encodeURIComponent(database.name)}`}
+                      className="text-zinc-600 transition hover:text-zinc-200"
+                      aria-label={`Open ${database.name}`}
+                    >
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
                     <button
                       type="button"
                       className={iconBtnDanger}
@@ -163,8 +177,9 @@ export default function Databases() {
           description={
             <>
               Every table and row in{" "}
-              <code className="font-mono text-zinc-200">{pendingDelete}</code> will
-              be permanently removed. This cannot be undone.
+              <code className="font-mono text-zinc-200">{pendingDelete}</code>{" "}
+              and all accounts assigned to it will be permanently removed. This
+              cannot be undone.
             </>
           }
           confirmLabel="Delete database"
@@ -178,8 +193,15 @@ export default function Databases() {
       <CreateDrawer
         kind={drawer.kind}
         presetDatabase={drawer.presetDatabase}
+        lockDatabase={drawer.presetDatabase !== undefined}
         onClose={drawer.close}
         onSwitch={drawer.switchTo}
+        onDatabaseCreated={(name) => {
+          drawer.close();
+          navigate(
+            `/databases/${encodeURIComponent(name)}?create=user&database=${encodeURIComponent(name)}`,
+          );
+        }}
       />
     </>
   );

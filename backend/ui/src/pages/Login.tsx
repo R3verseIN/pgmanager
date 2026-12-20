@@ -47,7 +47,7 @@ export default function Login() {
           {error !== null && (
             <div
               role="alert"
-              className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[13px] leading-relaxed text-red-300"
+              className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[15px] leading-relaxed text-red-300"
             >
               <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
               <span>{error}</span>

@@ -5,8 +5,8 @@ import { fieldErrorClass, fieldHintClass, fieldLabelClass } from "../lib/ui";
 interface FieldProps {
   label: string;
   htmlFor: string;
-  hint?: string;
-  error?: string | null;
+  hint?: string | undefined;
+  error?: string | null | undefined;
   children: ReactNode;
 }
 

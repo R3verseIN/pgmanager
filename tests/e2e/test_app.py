@@ -92,6 +92,96 @@ def test_http_routes_through_haproxy(anonymous):
     assert response.json() == {"ok": True}
 
 
+def test_reset_password_requires_new_credentials(api: APIClient):
+    database = unique("db")
+    username = unique("usr")
+    old_password = "old-secret123"
+    new_password = "new-secret456"
+
+    assert api.post("/api/databases", {"name": database}).status_code == 201
+    try:
+        response = api.post(
+            "/api/users",
+            {"username": username, "password": old_password, "database": database},
+        )
+        assert response.status_code == 201, response.text
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                connection = psycopg2.connect(
+                    host="haproxy",
+                    port=8081,
+                    dbname=database,
+                    user=username,
+                    password=old_password,
+                    connect_timeout=3,
+                )
+                connection.close()
+                break
+            except psycopg2.Error:
+                time.sleep(1)
+        else:
+            pytest.fail("PgBouncer never accepted the initial password")
+
+        assert api.patch(
+            f"/api/users/{username}/password", {"password": new_password}
+        ).status_code == 200
+
+        deadline = time.monotonic() + 20
+        accepted = False
+        while time.monotonic() < deadline:
+            try:
+                connection = psycopg2.connect(
+                    host="haproxy",
+                    port=8081,
+                    dbname=database,
+                    user=username,
+                    password=new_password,
+                    connect_timeout=3,
+                )
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                    assert cursor.fetchone() == (1,)
+                connection.close()
+                accepted = True
+                break
+            except psycopg2.Error:
+                time.sleep(1)
+        assert accepted, "PgBouncer never accepted the new password"
+
+        with pytest.raises(psycopg2.Error):
+            connection = psycopg2.connect(
+                host="haproxy",
+                port=8081,
+                dbname=database,
+                user=username,
+                password=old_password,
+                connect_timeout=3,
+            )
+            connection.close()
+    finally:
+        assert api.delete(f"/api/users/{username}").status_code == 200
+        assert api.delete(f"/api/databases/{database}").status_code == 200
+
+
+def test_delete_database_removes_linked_accounts(api: APIClient):
+    database = unique("db")
+    username = unique("usr")
+
+    assert api.post("/api/databases", {"name": database}).status_code == 201
+    assert api.post(
+        "/api/users",
+        {"username": username, "password": "secret123", "database": database},
+    ).status_code == 201
+
+    assert api.delete(f"/api/databases/{database}").status_code == 200
+
+    users = api.get("/api/users").json()
+    assert username not in [item["username"] for item in users]
+    assert database not in [item["name"] for item in api.get("/api/databases").json()]
+
+
 def test_user_connects_through_haproxy(api: APIClient):
     database = unique("db")
     username = unique("usr")

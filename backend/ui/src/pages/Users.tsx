@@ -1,17 +1,19 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, Plus, Search, Trash2, Users } from "lucide-react";
+import { ChevronDown, Plus, Search } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
-import { messageOf } from "../api";
+import { type ManagedUser, messageOf } from "../api";
+import AccountRow from "../components/AccountRow";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CreateDrawer from "../components/CreateDrawer";
 import EmptyState from "../components/EmptyState";
 import ErrorState from "../components/ErrorState";
 import PageHeader from "../components/PageHeader";
+import ResetPasswordDrawer from "../components/ResetPasswordDrawer";
 import { SkeletonRows } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { useData } from "../lib/data";
-import { btnPrimary, cardClass, iconBtnDanger, inputClass, selectClass } from "../lib/ui";
+import { btnPrimary, cardClass, inputClass, selectClass } from "../lib/ui";
 import { useCreateDrawer } from "../lib/useCreateDrawer";
 
 const ALL_DATABASES = "";
@@ -25,7 +27,8 @@ export default function UsersPage() {
   const [databaseFilter, setDatabaseFilter] = useState<string>(
     () => params.get("database") ?? ALL_DATABASES,
   );
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ManagedUser | null>(null);
+  const [resetAccount, setResetAccount] = useState<ManagedUser | null>(null);
   const [busy, setBusy] = useState(false);
 
   const filtered = useMemo(() => {
@@ -39,11 +42,11 @@ export default function UsersPage() {
 
   async function confirmDelete() {
     if (pendingDelete === null || busy) return;
-    const username = pendingDelete;
+    const username = pendingDelete.username;
     setBusy(true);
     try {
       await deleteUser(username);
-      toast.success(`User ${username} deleted.`);
+      toast.success(`Account ${username} deleted.`);
       setPendingDelete(null);
     } catch (cause) {
       toast.error(messageOf(cause));
@@ -60,7 +63,7 @@ export default function UsersPage() {
   return (
     <>
       <PageHeader
-        title="Users"
+        title="Accounts"
         actions={
           <button
             type="button"
@@ -73,22 +76,22 @@ export default function UsersPage() {
             }
           >
             <Plus size={15} aria-hidden="true" />
-            New user
+            New account
           </button>
         }
       />
 
       {error !== null && users === null && !loading && (
-        <ErrorState message={error} onRetry={refresh} />
+        <ErrorState message={error} onRetry={() => void refresh()} />
       )}
 
       {loading && users === null && <SkeletonRows rows={3} />}
 
       {users !== null && users.length === 0 && (
         <EmptyState
-          icon={Users}
-          title="No users yet"
-          actionLabel="New user"
+          icon={Search}
+          title="No accounts yet"
+          actionLabel="New account"
           onAction={() => drawer.open("user")}
         />
       )}
@@ -106,7 +109,7 @@ export default function UsersPage() {
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                aria-label="Search users"
+                aria-label="Search accounts"
                 className={`${inputClass} pl-9`}
               />
             </div>
@@ -135,37 +138,20 @@ export default function UsersPage() {
           {filtered.length === 0 ? (
             <EmptyState
               icon={Search}
-              title="No users match your filters"
+              title="No accounts match your filters"
               actionLabel="Clear filters"
               onAction={clearFilters}
             />
           ) : (
             <div className={`${cardClass} divide-y divide-white/[0.06] overflow-hidden`}>
               {filtered.map((user) => (
-                <div
+                <AccountRow
                   key={user.username}
-                  className="flex items-center gap-3.5 px-5 py-4 transition hover:bg-white/[0.02]"
-                >
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-[13px] font-semibold text-zinc-200">
-                    {user.username.charAt(0).toUpperCase()}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-[14px] font-medium text-zinc-100">
-                      {user.username}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-zinc-500">
-                      {user.database}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className={iconBtnDanger}
-                    aria-label={`Delete user ${user.username}`}
-                    onClick={() => setPendingDelete(user.username)}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
-                </div>
+                  user={user}
+                  showDatabase
+                  onReset={setResetAccount}
+                  onDelete={setPendingDelete}
+                />
               ))}
             </div>
           )}
@@ -174,15 +160,18 @@ export default function UsersPage() {
 
       {pendingDelete !== null && (
         <ConfirmDialog
-          title="Delete user?"
+          title="Delete account?"
           description={
             <>
               The login{" "}
-              <code className="font-mono text-zinc-200">{pendingDelete}</code> will
-              be removed. Applications using it will lose access immediately.
+              <code className="font-mono text-zinc-200">
+                {pendingDelete.username}
+              </code>{" "}
+              will be removed. Applications using it will lose access
+              immediately.
             </>
           }
-          confirmLabel="Delete user"
+          confirmLabel="Delete account"
           busy={busy}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => void confirmDelete()}
@@ -192,8 +181,14 @@ export default function UsersPage() {
       <CreateDrawer
         kind={drawer.kind}
         presetDatabase={drawer.presetDatabase}
+        lockDatabase={drawer.presetDatabase !== undefined}
         onClose={drawer.close}
         onSwitch={drawer.switchTo}
+      />
+
+      <ResetPasswordDrawer
+        account={resetAccount}
+        onClose={() => setResetAccount(null)}
       />
     </>
   );

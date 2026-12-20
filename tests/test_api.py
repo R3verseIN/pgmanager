@@ -114,3 +114,73 @@ def test_create_database(authed_client, monkeypatch):
     response = authed_client.post("/api/databases", json={"name": "appdb"})
     assert response.status_code == 201
     assert response.json() == {"name": "appdb"}
+
+
+def test_delete_database_removes_linked_accounts(authed_client, monkeypatch):
+    calls: list[tuple] = []
+
+    def fake_run(query, params=None, **kwargs):
+        calls.append((query, params, kwargs))
+        text = str(query)
+        if "SELECT 1 FROM pg_database" in text:
+            return [("1",)]
+        if "managed_users WHERE database_name" in text:
+            return [("appuser",)]
+        return []
+
+    monkeypatch.setattr(db, "run", fake_run)
+    monkeypatch.setattr(pgbouncer, "sync", lambda *args, **kwargs: None)
+
+    response = authed_client.delete("/api/databases/appdb")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+
+    texts = [str(c[0]) for c in calls]
+    assert any("DROP DATABASE" in t for t in texts)
+    assert any("DROP ROLE IF EXISTS" in t for t in texts)
+    assert any(
+        "DELETE FROM managed_users" in t and params == ("appdb",)
+        for t, params, _ in calls
+    )
+
+
+def test_reset_password_requires_auth(client):
+    response = client.patch(
+        "/api/users/alice/password", json={"password": "new-secret"}
+    )
+    assert response.status_code == 401
+
+
+def test_reset_password_rejects_empty_password(authed_client, monkeypatch):
+    monkeypatch.setattr(db, "run", lambda *args, **kwargs: [("1",)])
+    response = authed_client.patch(
+        "/api/users/alice/password", json={"password": ""}
+    )
+    assert response.status_code == 400
+
+
+def test_reset_password_unknown_user(authed_client, monkeypatch):
+    monkeypatch.setattr(db, "run", lambda *args, **kwargs: [])
+    response = authed_client.patch(
+        "/api/users/alice/password", json={"password": "new-secret"}
+    )
+    assert response.status_code == 404
+
+
+def test_reset_password_success(authed_client, monkeypatch):
+    calls: list[tuple] = []
+
+    def fake_run(query, params=None, **kwargs):
+        calls.append((str(query), params))
+        if "managed_users WHERE username" in str(query):
+            return [("1",)]
+        return []
+
+    monkeypatch.setattr(db, "run", fake_run)
+
+    response = authed_client.patch(
+        "/api/users/alice/password", json={"password": "new-secret"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert any("ALTER ROLE" in t and "new-secret" in t for t, _ in calls)

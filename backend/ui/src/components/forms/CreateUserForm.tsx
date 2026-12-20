@@ -9,14 +9,14 @@ import {
 } from "lucide-react";
 
 import { messageOf } from "../../api";
+import type { AccountCredentials } from "../../lib/account";
 import { useData } from "../../lib/data";
+import { generatePassword } from "../../lib/password";
 import { btnPrimary, btnSecondary, inputClass, selectClass } from "../../lib/ui";
 import Field from "../Field";
 import { SkeletonRows } from "../Skeleton";
 
 const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-const PASSWORD_ALPHABET =
-  "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*()-_=+";
 
 function validateName(raw: string, label: string): string | null {
   const value = raw.trim();
@@ -27,19 +27,10 @@ function validateName(raw: string, label: string): string | null {
   return null;
 }
 
-function generatePassword(length = 20): string {
-  const bytes = new Uint32Array(length);
-  crypto.getRandomValues(bytes);
-  let password = "";
-  for (const value of bytes) {
-    password += PASSWORD_ALPHABET.charAt(value % PASSWORD_ALPHABET.length);
-  }
-  return password;
-}
-
 interface CreateUserFormProps {
   presetDatabase: string | undefined;
-  onDone: (username: string, database: string) => void;
+  lockDatabase?: boolean;
+  onDone: (credentials: AccountCredentials) => void;
   onCancel: () => void;
   onBusyChange: (busy: boolean) => void;
   onSwitchToCreateDatabase: () => void;
@@ -47,6 +38,7 @@ interface CreateUserFormProps {
 
 export default function CreateUserForm({
   presetDatabase,
+  lockDatabase = false,
   onDone,
   onCancel,
   onBusyChange,
@@ -70,7 +62,9 @@ export default function CreateUserForm({
   if (databases.length === 0) {
     return (
       <div>
-        <p className="text-[13px] text-zinc-400">No databases</p>
+        <p className="text-[15px] leading-relaxed text-zinc-400">
+          Create a database first. Accounts need a database to connect to.
+        </p>
         <div className="mt-5 flex justify-end">
           <button
             type="button"
@@ -84,6 +78,8 @@ export default function CreateUserForm({
       </div>
     );
   }
+
+  const databaseLocked = lockDatabase && presetDatabase !== undefined;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,7 +105,7 @@ export default function CreateUserForm({
     try {
       const value = username.trim();
       await createUser({ username: value, password, database });
-      onDone(value, database);
+      onDone({ username: value, database, password });
     } catch (cause) {
       setServerError(messageOf(cause));
     } finally {
@@ -123,7 +119,7 @@ export default function CreateUserForm({
       {serverError !== null && (
         <div
           role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[13px] leading-relaxed text-red-300"
+          className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[15px] leading-relaxed text-red-300"
         >
           <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
           <span>{serverError}</span>
@@ -131,11 +127,7 @@ export default function CreateUserForm({
       )}
 
       <div className="flex flex-col gap-5">
-        <Field
-          label="Username"
-          htmlFor="user-name"
-          error={usernameError}
-        >
+        <Field label="Username" htmlFor="user-name" error={usernameError}>
           <input
             id="user-name"
             value={username}
@@ -157,7 +149,7 @@ export default function CreateUserForm({
         <Field
           label="Password"
           htmlFor="user-password"
-          hint="Cannot be retrieved later."
+          hint="You can reset this password later if you lose it."
           error={passwordError}
         >
           <div className="flex gap-2">
@@ -207,7 +199,16 @@ export default function CreateUserForm({
           </div>
         </Field>
 
-        <Field label="Database" htmlFor="user-database" error={databaseError}>
+        <Field
+          label="Database"
+          htmlFor="user-database"
+          hint={
+            databaseLocked
+              ? "This account will be created for this database."
+              : undefined
+          }
+          error={databaseError}
+        >
           <div className="relative">
             <select
               id="user-database"
@@ -216,7 +217,7 @@ export default function CreateUserForm({
                 setDatabase(event.target.value);
                 if (event.target.value !== "") setDatabaseError(null);
               }}
-              disabled={busy}
+              disabled={busy || databaseLocked}
               aria-invalid={databaseError !== null}
               className={`${selectClass} font-mono`}
             >
@@ -248,7 +249,7 @@ export default function CreateUserForm({
           Cancel
         </button>
         <button type="submit" className={btnPrimary} disabled={busy}>
-          {busy ? "Creating…" : "Create user"}
+          {busy ? "Creating…" : "Create account"}
         </button>
       </div>
     </form>
