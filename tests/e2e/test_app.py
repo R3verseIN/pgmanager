@@ -54,7 +54,7 @@ def test_user_connects_through_pgbouncer(api: APIClient):
     try:
         response = api.post(
             "/api/users",
-            {"username": username, "password": password, "database": database},
+            {"username": username, "password": password, "database": database, "account_type": "app"},
         )
         assert response.status_code == 201, response.text
         assert username in [item["username"] for item in api.get("/api/users").json()]
@@ -96,7 +96,7 @@ def test_new_user_can_create_tables(api: APIClient):
     try:
         response = api.post(
             "/api/users",
-            {"username": username, "password": password, "database": database},
+            {"username": username, "password": password, "database": database, "account_type": "app"},
         )
         assert response.status_code == 201, response.text
 
@@ -146,7 +146,7 @@ def test_reset_password_requires_new_credentials(api: APIClient):
     try:
         response = api.post(
             "/api/users",
-            {"username": username, "password": old_password, "database": database},
+            {"username": username, "password": old_password, "database": database, "account_type": "app"},
         )
         assert response.status_code == 201, response.text
 
@@ -218,7 +218,7 @@ def test_delete_database_removes_linked_accounts(api: APIClient):
     assert api.post("/api/databases", {"name": database}).status_code == 201
     assert api.post(
         "/api/users",
-        {"username": username, "password": "secret123", "database": database},
+        {"username": username, "password": "secret123", "database": database, "account_type": "app"},
     ).status_code == 201
 
     assert api.delete(f"/api/databases/{database}").status_code == 200
@@ -237,7 +237,7 @@ def test_user_connects_through_haproxy(api: APIClient):
     try:
         response = api.post(
             "/api/users",
-            {"username": username, "password": password, "database": database},
+            {"username": username, "password": password, "database": database, "account_type": "app"},
         )
         assert response.status_code == 201, response.text
 

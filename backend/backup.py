@@ -1,22 +1,8 @@
-"""S3 backups, schedules, and restores.
-
-Backup schedules live in the pgconfig volume (see config.CONFIG_DIR), one
-JSON file shared by future features. Backup objects themselves live only in
-S3 under keys ``<database>/<database>-<timestamp>.dump``; restoring and
-listing never look at local files or at which databases currently exist, so
-a backup can be restored after its database was deleted.
-
-No failure here is silent: operations raise BackupError, scheduled failures
-are logged and recorded on the schedule entry, and nothing falls back to
-local storage or invented settings.
-"""
-
 from __future__ import annotations
 
 import json
 import logging
 import os
-import re
 import subprocess
 import tempfile
 import threading
@@ -28,32 +14,31 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from psycopg2 import sql
 
-from . import config, db
+from . import accounts, config, db
 
 logger = logging.getLogger(__name__)
 
-NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 SCHEDULER_INTERVAL_SECONDS = 60
 
 
 class BackupError(RuntimeError):
-    """A backup, restore, or schedule operation failed."""
+    pass
 
 
 class BackupDisabledError(BackupError):
-    """Backups are disabled because S3 is not configured."""
+    pass
 
 
 class BackupConflictError(BackupError):
-    """A backup or restore is already running for this database."""
+    pass
 
 
 class BackupConfigError(BackupError):
-    """The schedule config in the pgconfig volume cannot be used."""
+    pass
 
 
 class BackupNotFoundError(BackupError):
-    """The requested backup object does not exist in S3."""
+    pass
 
 
 _config_lock = threading.Lock()
@@ -99,15 +84,13 @@ def require_enabled() -> None:
 
 
 def _validate_database_name(database: str) -> None:
-    if not NAME_RE.match(database or ""):
+    if not config.NAME_RE.match(database or ""):
         raise BackupError(f"Invalid database name: {database!r}")
     if database in config.PROTECTED_DATABASES:
-        raise BackupError(f"Database '{database}' is protected and cannot be backed up or restored")
+        raise BackupError(
+            f"Database '{database}' is protected and cannot be backed up or restored"
+        )
 
-
-# ---------------------------------------------------------------------------
-# Schedule config (pgconfig volume)
-# ---------------------------------------------------------------------------
 
 def _validate_entry(database: str, raw: object) -> dict[str, object]:
     if not isinstance(raw, dict):
@@ -214,16 +197,11 @@ def _record_attempt(
         _save_schedules_locked(schedules)
 
 
-# ---------------------------------------------------------------------------
-# S3 and pg_dump / pg_restore plumbing
-# ---------------------------------------------------------------------------
-
 def _s3_client():
     require_enabled()
     kwargs: dict[str, object] = {}
     if config.S3_ENDPOINT_URL:
-        # S3-compatible stores (MinIO, R2, ...) are reached by path style;
-        # plain AWS S3 keeps boto3's virtual-host style.
+        # Custom endpoints need path-style addressing.
         kwargs["config"] = Config(s3={"addressing_style": "path"})
     return boto3.client(
         "s3",
@@ -353,55 +331,6 @@ def _run_pg_restore(database: str, path: Path) -> None:
             )
 
 
-def _regrant_managed_users(database: str) -> None:
-    users = db.run(
-        "SELECT username FROM managed_users WHERE database_name = %s", (database,)
-    )
-    for (username,) in users:
-        role = sql.Identifier(username)
-        db.run(
-            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-                sql.Identifier(database), role
-            )
-        )
-        db.run(
-            sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(role),
-            dbname=database,
-        )
-        db.run(
-            sql.SQL(
-                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
-            ).format(role),
-            dbname=database,
-        )
-        db.run(
-            sql.SQL(
-                "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-                "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
-            ).format(role),
-            dbname=database,
-        )
-        # Restored objects are owned by the superuser (--no-owner), so managed
-        # users also need sequence privileges or identity/serial inserts fail.
-        db.run(
-            sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(
-                role
-            ),
-            dbname=database,
-        )
-        db.run(
-            sql.SQL(
-                "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-                "GRANT USAGE, SELECT ON SEQUENCES TO {}"
-            ).format(role),
-            dbname=database,
-        )
-
-
-# ---------------------------------------------------------------------------
-# Public operations
-# ---------------------------------------------------------------------------
-
 def run_backup(database: str) -> str:
     require_enabled()
     _validate_database_name(database)
@@ -454,7 +383,6 @@ def run_backup(database: str) -> str:
 
 
 def list_backups() -> list[dict[str, object]]:
-    """Group every backup in S3 by database, straight from the bucket."""
     require_enabled()
     try:
         contents = _list_objects(_s3_client())
@@ -464,7 +392,11 @@ def list_backups() -> list[dict[str, object]]:
     for obj in contents:
         key = obj.get("Key", "")
         database, separator, filename = key.partition("/")
-        if not separator or not NAME_RE.match(database) or not key.endswith(".dump"):
+        if (
+            not separator
+            or not config.NAME_RE.match(database)
+            or not key.endswith(".dump")
+        ):
             continue
         created = obj.get("LastModified")
         groups.setdefault(database, []).append(
@@ -503,8 +435,6 @@ def restore_backup(database: str, key: str) -> str:
         )
     tmp_path: Path | None = None
     try:
-        # Download before touching the target database, so an S3 failure
-        # leaves any existing database untouched.
         client = _s3_client()
         try:
             tmp = tempfile.NamedTemporaryFile(
@@ -546,7 +476,7 @@ def restore_backup(database: str, key: str) -> str:
                 db.run(sql.SQL("DROP DATABASE {}").format(sql.Identifier(database)))
             db.run(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
             _run_pg_restore(database, tmp_path)
-            _regrant_managed_users(database)
+            accounts.regrant_after_restore(database)
         except BackupError:
             raise
         except Exception as cause:
@@ -564,10 +494,6 @@ def restore_backup(database: str, key: str) -> str:
             tmp_path.unlink(missing_ok=True)
         lock.release()
 
-
-# ---------------------------------------------------------------------------
-# Scheduler
-# ---------------------------------------------------------------------------
 
 def _is_due(database: str, entry: dict[str, object], now: datetime) -> bool:
     basis_raw = entry.get("last_attempt_at") or entry.get("last_run_at")

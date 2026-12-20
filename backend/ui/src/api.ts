@@ -2,9 +2,12 @@ export interface Database {
   name: string;
 }
 
+export type AccountType = "full" | "app" | "readonly";
+
 export interface ManagedUser {
   username: string;
   database: string;
+  account_type: AccountType;
 }
 
 export class HttpError extends Error {
@@ -109,6 +112,7 @@ export interface NewUser {
   username: string;
   password: string;
   database: string;
+  account_type: AccountType;
 }
 
 export function createUser(user: NewUser): Promise<void> {

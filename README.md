@@ -15,7 +15,7 @@
 - **Create a database** and **create an account** (username + password + database).
 - **Reset an account password** at any time.
 - **Delete** either one. Deleting a database also removes its accounts.
-- **Back up** a database to S3 on a per-database schedule (interval and retention set in the UI), and **restore** any backup by listing S3 directly — even if the database no longer exists.
+- **Back up** a database to S3 on a UI-set schedule, and **restore** from S3 even if the database no longer exists.
 - The panel is protected by one account from `.env` using a cookie-based session login.
 - Everything is TLS: the panel is HTTPS and PostgreSQL connections are encrypted to PgBouncer.
 - Three independent access paths — LAN, Cloudflare Tunnel, and a shared Docker network — each switchable on/off in `.env`.
@@ -104,11 +104,10 @@ Account passwords are not stored. Copy the full connection string right after cr
 
 ## Backups and restore
 
-With the four `S3_*` variables set, open a database and set its backup interval (minutes) and retention count in the **Backup** section — for example every 60 minutes keeping the last 100 backups. Schedules are stored in the `pgconfig` Docker volume (mounted at `/etc/pgmanager` in the app container), which future features can reuse. Each run uploads a `pg_dump` custom-format file to `<database>/<database>-<timestamp>.dump` in the bucket and deletes older objects beyond the retention count. Nothing is stored locally.
-
-The **Restore** page lists backups straight from S3, grouped by database — it does not check which databases currently exist, so a backup can be restored after its database was deleted. Restoring creates the database with the name from the backup key if it is missing, or drops and recreates it if it exists (live connections are terminated, managed accounts keep their access). Deleting a database deletes neither its S3 backups nor its schedule, so a restored database resumes its schedule.
-
-Leave all `S3_*` variables unset and the backup/restore features are disabled in the UI; the rest of the panel runs normally. Setting only some of them is a startup error.
+- Enable with the four `S3_*` variables; leave them empty to disable. A partial set is a startup error.
+- Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are `pg_dump` custom-format objects at `<database>/<database>-<timestamp>.dump`; nothing is stored locally.
+- The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Restore creates the database if missing, or drops and recreates it if present.
+- Deleting a database keeps its backups and schedule.
 
 ## Rate limiting
 

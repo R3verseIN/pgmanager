@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import re
 import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse
@@ -14,9 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
 from pydantic import BaseModel, Field
 
-from . import backup, config, db, pgbouncer, ratelimit
-
-NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+from . import accounts, backup, config, db, pgbouncer, ratelimit
 SESSION_COOKIE = "pgmanager_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 _sessions: dict[str, float] = {}
@@ -133,7 +131,7 @@ def session() -> dict[str, bool]:
 
 
 def check_name(value: str, label: str = "name") -> str:
-    if not NAME_RE.match(value or ""):
+    if not config.NAME_RE.match(value or ""):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid {label}")
     return value
 
@@ -146,6 +144,11 @@ class UserRequest(BaseModel):
     username: str
     password: str
     database: str
+    account_type: Literal["full", "app", "readonly"]
+
+
+class AccountTypeRequest(BaseModel):
+    account_type: Literal["full", "app", "readonly"]
 
 
 class PasswordRequest(BaseModel):
@@ -208,9 +211,13 @@ def delete_database(name: str) -> dict[str, bool]:
 @app.get("/api/users", dependencies=[Depends(require_session)])
 def list_users() -> list[dict[str, str]]:
     rows = db.run(
-        "SELECT username, database_name FROM managed_users ORDER BY username"
+        "SELECT username, database_name, account_type FROM managed_users "
+        "ORDER BY username"
     )
-    return [{"username": user, "database": database} for user, database in rows]
+    return [
+        {"username": user, "database": database, "account_type": account_type}
+        for user, database, account_type in rows
+    ]
 
 
 @app.post("/api/users", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_session)])
@@ -226,6 +233,11 @@ def create_user(req: UserRequest) -> dict[str, str]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Database not found")
     if db.run("SELECT 1 FROM pg_roles WHERE rolname = %s", (username,)):
         raise HTTPException(status.HTTP_409_CONFLICT, "User already exists")
+    if req.account_type == "full" and accounts.find_full_owner(database):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Database already has a full-access account",
+        )
 
     role = sql.Identifier(username)
     db.run(
@@ -233,37 +245,31 @@ def create_user(req: UserRequest) -> dict[str, str]:
             role, sql.Literal(req.password)
         )
     )
-    db.run(
-        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-            sql.Identifier(database), role
+    if req.account_type == "full":
+        accounts.transfer_ownership(database, username)
+        accounts.grant_for_type(database, username, "full")
+        accounts.apply_existing_users(database, username)
+    else:
+        owner = accounts.find_full_owner(database)
+        accounts.grant_for_type(
+            database, username, req.account_type, owner_username=owner
         )
-    )
-    db.run(
-        sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(role),
-        dbname=database,
-    )
-    db.run(
-        sql.SQL(
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
-        ).format(role),
-        dbname=database,
-    )
-    db.run(
-        sql.SQL(
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
-        ).format(role),
-        dbname=database,
-    )
     db.run(
         """
-        INSERT INTO managed_users (username, database_name) VALUES (%s, %s)
-        ON CONFLICT (username) DO UPDATE SET database_name = EXCLUDED.database_name
+        INSERT INTO managed_users (username, database_name, account_type)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (username) DO UPDATE SET
+            database_name = EXCLUDED.database_name,
+            account_type = EXCLUDED.account_type
         """,
-        (username, database),
+        (username, database, req.account_type),
     )
     pgbouncer.sync()
-    return {"username": username, "database": database}
+    return {
+        "username": username,
+        "database": database,
+        "account_type": req.account_type,
+    }
 
 
 @app.patch("/api/users/{username}/password", dependencies=[Depends(require_session)])
@@ -283,18 +289,60 @@ def reset_user_password(username: str, req: PasswordRequest) -> dict[str, bool]:
     return {"ok": True}
 
 
+@app.patch("/api/users/{username}/access", dependencies=[Depends(require_session)])
+def set_full_access(
+    username: str, req: AccountTypeRequest
+) -> dict[str, str]:
+    username = check_name(username, "username")
+    if req.account_type != "full":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Only conversion to full access is supported; "
+            "delete and recreate the account to downgrade",
+        )
+    row = db.run(
+        "SELECT database_name, account_type FROM managed_users WHERE username = %s",
+        (username,),
+    )
+    if not row:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    database, current_type = row[0]
+    if current_type != "full":
+        if accounts.find_full_owner(database, exclude_username=username):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Database already has a full-access account",
+            )
+        accounts.transfer_ownership(database, username)
+        accounts.grant_for_type(database, username, "full")
+        db.run(
+            "UPDATE managed_users SET account_type = 'full' WHERE username = %s",
+            (username,),
+        )
+    return {
+        "username": username,
+        "database": database,
+        "account_type": "full",
+    }
+
+
 @app.delete("/api/users/{username}", dependencies=[Depends(require_session)])
 def delete_user(username: str) -> dict[str, bool]:
     username = check_name(username, "username")
     row = db.run(
-        "SELECT database_name FROM managed_users WHERE username = %s", (username,)
+        "SELECT database_name, account_type FROM managed_users WHERE username = %s",
+        (username,),
     )
     if not row:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
 
-    database = row[0][0]
+    database, account_type = row[0]
     role = sql.Identifier(username)
     if db.run("SELECT 1 FROM pg_database WHERE datname = %s", (database,)):
+        if account_type == "full":
+            accounts.transfer_ownership(
+                database, config.PGUSER, from_user=username
+            )
         db.run(sql.SQL("DROP OWNED BY {}").format(role), dbname=database)
     db.run(sql.SQL("DROP ROLE IF EXISTS {}").format(role))
     db.run("DELETE FROM managed_users WHERE username = %s", (username,))
@@ -324,6 +372,13 @@ def _http_for_backup(cause: backup.BackupError) -> HTTPException:
     return HTTPException(code, str(cause))
 
 
+def require_backup_enabled() -> None:
+    try:
+        backup.require_enabled()
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
+
+
 def _check_backup_database(name: str) -> str:
     name = check_name(name, "database name")
     if name in config.PROTECTED_DATABASES:
@@ -351,13 +406,9 @@ def backup_config() -> dict[str, object]:
 
 @app.put(
     "/api/backups/schedules/{database}",
-    dependencies=[Depends(require_session)],
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def save_backup_schedule(database: str, req: BackupScheduleRequest) -> dict[str, object]:
-    try:
-        backup.require_enabled()
-    except backup.BackupError as cause:
-        raise _http_for_backup(cause) from cause
     database = _check_backup_database(database)
     _require_backup_database_exists(database)
     try:
@@ -369,13 +420,9 @@ def save_backup_schedule(database: str, req: BackupScheduleRequest) -> dict[str,
 
 @app.delete(
     "/api/backups/schedules/{database}",
-    dependencies=[Depends(require_session)],
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def delete_backup_schedule(database: str) -> dict[str, bool]:
-    try:
-        backup.require_enabled()
-    except backup.BackupError as cause:
-        raise _http_for_backup(cause) from cause
     database = _check_backup_database(database)
     try:
         deleted = backup.delete_schedule(database)
@@ -391,13 +438,9 @@ def delete_backup_schedule(database: str) -> dict[str, bool]:
 
 @app.post(
     "/api/backups/schedules/{database}/run",
-    dependencies=[Depends(require_session)],
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def run_backup_now(database: str) -> dict[str, str]:
-    try:
-        backup.require_enabled()
-    except backup.BackupError as cause:
-        raise _http_for_backup(cause) from cause
     database = _check_backup_database(database)
     _require_backup_database_exists(database)
     try:
@@ -412,7 +455,10 @@ def run_backup_now(database: str) -> dict[str, str]:
     return {"key": key}
 
 
-@app.get("/api/backups", dependencies=[Depends(require_session)])
+@app.get(
+    "/api/backups",
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
+)
 def list_backups() -> list[dict[str, object]]:
     try:
         return backup.list_backups()
@@ -420,12 +466,11 @@ def list_backups() -> list[dict[str, object]]:
         raise _http_for_backup(cause) from cause
 
 
-@app.post("/api/backups/restore", dependencies=[Depends(require_session)])
+@app.post(
+    "/api/backups/restore",
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
+)
 def restore_backup(req: RestoreRequest) -> dict[str, object]:
-    try:
-        backup.require_enabled()
-    except backup.BackupError as cause:
-        raise _http_for_backup(cause) from cause
     database = _check_backup_database(req.database)
     if not req.key.startswith(f"{database}/") or not req.key.endswith(".dump"):
         raise HTTPException(

@@ -1,7 +1,7 @@
 FROM oven/bun:1 AS frontend
 WORKDIR /build
 COPY backend/ui/package.json backend/ui/bun.lock ./
-RUN bun install --frozen-lockfile
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 COPY backend/ui/ .
 RUN bun run build
 
@@ -9,8 +9,7 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS app
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
-# PostgreSQL 17 client tools (pg_dump / pg_restore) matching the db server,
-# from the official PGDG apt repository.
+# PGDG repo for postgresql-client-17.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && install -d /usr/share/postgresql-common/pgdg \
@@ -23,8 +22,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 COPY backend ./backend
-RUN uv sync --frozen --no-dev
 
 COPY --from=frontend /build/dist ./backend/static
 

@@ -8,7 +8,10 @@ Compose reads COMPOSE_PROFILES and the network vars directly from it too.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
+
+NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 def required(name: str) -> str:
@@ -51,11 +54,13 @@ NETWORK_EXTERNAL = boolean("NETWORK_EXTERNAL")
 # the cloudflared profile is active.
 PGMANAGER_HOST = os.getenv("PGMANAGER_HOST", "")
 
-# S3 backup storage. The core variables are an all-or-nothing group: leave
-# every one unset to disable backups (the panel still runs), or set them all.
-# A partial group is a misconfiguration and fails loudly at startup.
-# S3_ENDPOINT_URL stays optional (empty = AWS S3) for S3-compatible stores.
-S3_REQUIRED_VARS = ("S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY")
+# S3 vars are all-or-nothing; empty disables backups. Endpoint optional.
+S3_REQUIRED_VARS = (
+    "S3_BUCKET",
+    "S3_REGION",
+    "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY",
+)
 _s3_present = [name for name in S3_REQUIRED_VARS if os.getenv(name)]
 BACKUP_ENABLED = len(_s3_present) == len(S3_REQUIRED_VARS)
 if _s3_present and not BACKUP_ENABLED:
@@ -88,9 +93,7 @@ SECRET_PATH = DATA_DIR / "pgmanager-password"
 SHARED_DIR = Path("/etc/pgbouncer/shared")
 HBA_PATH = SHARED_DIR / "pg_hba.conf"
 
-# pgconfig volume: manager-owned configuration files shared by features that
-# need durable settings outside PostgreSQL (currently backup schedules).
-# Mounted only into the app container; reused by future features.
+# pgconfig volume path.
 CONFIG_DIR = Path(os.environ.get("PGCONFIG_DIR", "/etc/pgmanager"))
 BACKUP_SCHEDULES_PATH = CONFIG_DIR / "backup-schedules.json"
 

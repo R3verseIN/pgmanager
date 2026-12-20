@@ -8,7 +8,7 @@ import {
   KeyRound,
 } from "lucide-react";
 
-import { messageOf } from "../../api";
+import { messageOf, type AccountType } from "../../api";
 import type { AccountCredentials } from "../../lib/account";
 import { useData } from "../../lib/data";
 import { generatePassword } from "../../lib/password";
@@ -48,6 +48,7 @@ export default function CreateUserForm({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [database, setDatabase] = useState(presetDatabase ?? "");
+  const [accountType, setAccountType] = useState<AccountType>("full");
   const [showPassword, setShowPassword] = useState(false);
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -104,7 +105,7 @@ export default function CreateUserForm({
     onBusyChange(true);
     try {
       const value = username.trim();
-      await createUser({ username: value, password, database });
+      await createUser({ username: value, password, database, account_type: accountType });
       onDone({ username: value, database, password });
     } catch (cause) {
       setServerError(messageOf(cause));
@@ -229,6 +230,37 @@ export default function CreateUserForm({
                   {item.name}
                 </option>
               ))}
+            </select>
+            <ChevronDown
+              size={15}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-zinc-500"
+            />
+          </div>
+        </Field>
+
+        <Field
+          label="Account type"
+          htmlFor="user-type"
+          hint={
+            accountType === "full"
+              ? "Can create and change tables."
+              : accountType === "app"
+                ? "Read and write data."
+                : "Read data only."
+          }
+        >
+          <div className="relative">
+            <select
+              id="user-type"
+              value={accountType}
+              onChange={(event) => setAccountType(event.target.value as AccountType)}
+              disabled={busy}
+              className={selectClass}
+            >
+              <option value="full">Full access</option>
+              <option value="app">App access</option>
+              <option value="readonly">Read-only</option>
             </select>
             <ChevronDown
               size={15}

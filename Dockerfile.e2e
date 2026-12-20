@@ -3,8 +3,8 @@ WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
 COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --all-extras
 COPY backend ./backend
 COPY tests ./tests
-RUN uv sync --frozen --all-extras
 
 CMD ["uv", "run", "--all-extras", "pytest", "tests/e2e", "-v", "--tb=short"]

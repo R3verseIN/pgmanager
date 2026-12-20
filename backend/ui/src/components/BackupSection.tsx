@@ -129,7 +129,7 @@ export default function BackupSection({ database }: { database: string }) {
   }
 
   return (
-    <section aria-label="Backup" className={`${cardClass} mb-6 overflow-hidden`}>
+    <section aria-label="Backup" className={`${cardClass} overflow-hidden`}>
       <div className="flex items-center justify-between border-b border-white/[0.06] px-6 py-4">
         <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight text-zinc-50">
           <DatabaseBackup size={15} aria-hidden="true" />

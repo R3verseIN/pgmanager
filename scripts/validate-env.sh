@@ -33,10 +33,7 @@ case ",$COMPOSE_PROFILES," in
         ;;
 esac
 
-# S3 backups are all-or-nothing: leave every S3 value unset to disable the
-# backup/restore features, or set bucket, region, and both keys. A partial
-# group is a misconfiguration, never a silent guess. S3_ENDPOINT_URL is
-# optional (empty = AWS S3) and does not count toward the group.
+# S3 vars are all-or-nothing; endpoint optional.
 S3_SET_COUNT=0
 S3_MISSING=""
 for var in S3_BUCKET S3_REGION S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do

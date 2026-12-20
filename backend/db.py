@@ -50,7 +50,13 @@ def init_schema() -> None:
         """
         CREATE TABLE IF NOT EXISTS managed_users (
             username TEXT PRIMARY KEY,
-            database_name TEXT NOT NULL
+            database_name TEXT NOT NULL,
+            account_type TEXT NOT NULL
         )
         """
     )
+    run(
+        "ALTER TABLE managed_users ADD COLUMN IF NOT EXISTS account_type TEXT"
+    )
+    run("UPDATE managed_users SET account_type = 'app' WHERE account_type IS NULL")
+    run("ALTER TABLE managed_users ALTER COLUMN account_type SET NOT NULL")
