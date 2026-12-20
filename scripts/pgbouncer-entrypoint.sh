@@ -16,6 +16,13 @@ if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
     echo "pgmanager-pgbouncer: TLS certificate not found in data volume" >&2
     exit 1
 fi
+
+# Publish a world-readable copy for consumers outside the postgres user
+# (e.g. cloudflared verifying the panel origin). This container runs as root
+# and owns the shared volume, unlike the db container which runs as postgres.
+cp "$CERT" /etc/pgbouncer/shared/pgmanager.crt
+chmod 644 /etc/pgbouncer/shared/pgmanager.crt
+
 cat >> /etc/pgbouncer/shared/pgbouncer.ini <<EOF
 
 client_tls_sslmode = require
