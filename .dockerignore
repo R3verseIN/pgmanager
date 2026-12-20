@@ -1,16 +1,12 @@
+.git
+.env
 node_modules/
 dist/
-.pgmanager
-*.exe
-.env
-target/
-backend/pgmanager
-.git
-admin-cli/
-.dockerignore
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+*.tsbuildinfo
 docker-compose*.yml
 *.md
 docs/
-
-# walg-setup tool (standalone, not needed in Docker)
-scripts/walg-setup/

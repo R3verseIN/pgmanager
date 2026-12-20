@@ -3,6 +3,7 @@ dist/
 backend/static/
 .venv/
 *.egg-info/
+*.tsbuildinfo
 __pycache__/
 *.pyc
 .env
