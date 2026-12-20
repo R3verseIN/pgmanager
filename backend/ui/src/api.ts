@@ -135,6 +135,13 @@ export function deleteUser(username: string): Promise<void> {
   });
 }
 
+export function setFullAccess(username: string): Promise<void> {
+  return request<void>(`/api/users/${encodeURIComponent(username)}/access`, {
+    method: "PATCH",
+    body: JSON.stringify({ account_type: "full" }),
+  });
+}
+
 export interface BackupSchedule {
   interval_minutes: number;
   keep: number;
@@ -188,13 +195,24 @@ export interface BackupObject {
   created_at: string;
 }
 
+export interface BackupDatabaseSummary {
+  database: string;
+  backup_count: number;
+  latest_backup_at: string;
+  total_size_bytes: number;
+}
+
 export interface BackupDatabase {
   database: string;
   backups: BackupObject[];
 }
 
-export function listBackups(): Promise<BackupDatabase[]> {
-  return request<BackupDatabase[]>("/api/backups");
+export function listBackupDatabases(): Promise<BackupDatabaseSummary[]> {
+  return request<BackupDatabaseSummary[]>("/api/backups");
+}
+
+export function listDatabaseBackups(database: string): Promise<BackupDatabase> {
+  return request<BackupDatabase>(`/api/backups/${encodeURIComponent(database)}`);
 }
 
 export function restoreBackup(database: string, key: string): Promise<void> {

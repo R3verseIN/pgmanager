@@ -321,6 +321,16 @@ export default function DatabaseDetail() {
               </code>{" "}
               will be removed. Applications using it will lose access
               immediately.
+              {pendingDelete.account_type === "full" && (
+                <>
+                  {" "}This is the full-access account: ownership of{" "}
+                  <code className="font-mono text-zinc-200">
+                    {pendingDelete.database}
+                  </code>{" "}
+                  and its tables returns to pgmanager, and the account loses the
+                  ability to create or change tables.
+                </>
+              )}
             </>
           }
           confirmLabel="Delete account"

@@ -224,6 +224,8 @@ def list_users() -> list[dict[str, str]]:
 def create_user(req: UserRequest) -> dict[str, str]:
     username = check_name(req.username, "username")
     database = check_name(req.database, "database name")
+    if database in config.PROTECTED_DATABASES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database is protected")
     if not req.password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password is required")
     if not db.run(
@@ -307,6 +309,8 @@ def set_full_access(
     if not row:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
     database, current_type = row[0]
+    if database in config.PROTECTED_DATABASES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database is protected")
     if current_type != "full":
         if accounts.find_full_owner(database, exclude_username=username):
             raise HTTPException(
@@ -459,9 +463,9 @@ def run_backup_now(database: str) -> dict[str, str]:
     "/api/backups",
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def list_backups() -> list[dict[str, object]]:
+def list_backup_databases() -> list[dict[str, object]]:
     try:
-        return backup.list_backups()
+        return backup.list_backup_databases()
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
 
@@ -489,6 +493,18 @@ def restore_backup(req: RestoreRequest) -> dict[str, object]:
             f"Restore completed, but PgBouncer sync failed: {cause}",
         ) from cause
     return {"ok": True, "database": database, "key": key}
+
+
+@app.get(
+    "/api/backups/{database}",
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
+)
+def list_database_backups(database: str) -> dict[str, object]:
+    database = _check_backup_database(database)
+    try:
+        return backup.list_database_backups(database)
+    except backup.BackupError as cause:
+        raise _http_for_backup(cause) from cause
 
 
 @app.get("/health", include_in_schema=False)

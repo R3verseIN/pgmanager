@@ -18,6 +18,7 @@ import {
   listUsers,
   messageOf,
   resetUserPassword as apiResetUserPassword,
+  setFullAccess as apiSetFullAccess,
   type Database,
   type ManagedUser,
   type NewUser,
@@ -35,6 +36,7 @@ interface DataValue {
   createUser: (user: NewUser) => Promise<void>;
   resetUserPassword: (username: string, password: string) => Promise<void>;
   deleteUser: (username: string) => Promise<void>;
+  setFullAccess: (username: string) => Promise<void>;
 }
 
 const DataContext = createContext<DataValue | null>(null);
@@ -123,6 +125,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
 
+  const setFullAccess = useCallback(
+    async (username: string) => {
+      await mutate(() => apiSetFullAccess(username));
+    },
+    [mutate],
+  );
+
   const value = useMemo<DataValue>(
     () => ({
       databases,
@@ -135,6 +144,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createUser,
       resetUserPassword,
       deleteUser,
+      setFullAccess,
     }),
     [
       databases,
@@ -147,6 +157,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createUser,
       resetUserPassword,
       deleteUser,
+      setFullAccess,
     ],
   );
 

@@ -9,6 +9,7 @@ import Databases from "./pages/Databases";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import Restore from "./pages/Restore";
+import RestoreDetail from "./pages/RestoreDetail";
 import UsersPage from "./pages/Users";
 
 function AuthedApp() {
@@ -22,6 +23,7 @@ function AuthedApp() {
             <Route path="/databases/:name" element={<DatabaseDetail />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="/restore" element={<Restore />} />
+            <Route path="/restore/:name" element={<RestoreDetail />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Shell>

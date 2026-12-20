@@ -382,12 +382,7 @@ def run_backup(database: str) -> str:
         lock.release()
 
 
-def list_backups() -> list[dict[str, object]]:
-    require_enabled()
-    try:
-        contents = _list_objects(_s3_client())
-    except Exception as cause:
-        raise BackupError(f"Listing backups in S3 failed: {cause}") from cause
+def _group_backups(contents: list[dict]) -> dict[str, list[dict[str, object]]]:
     groups: dict[str, list[dict[str, object]]] = {}
     for obj in contents:
         key = obj.get("Key", "")
@@ -407,15 +402,43 @@ def list_backups() -> list[dict[str, object]]:
                 "created_at": _iso(created) if isinstance(created, datetime) else str(created or ""),
             }
         )
-    return [
-        {
-            "database": database,
-            "backups": sorted(
-                groups[database], key=lambda item: item["key"], reverse=True
-            ),
-        }
-        for database in sorted(groups)
-    ]
+    for backups in groups.values():
+        backups.sort(key=lambda item: str(item["key"]), reverse=True)
+    return groups
+
+
+def list_backup_databases() -> list[dict[str, object]]:
+    require_enabled()
+    try:
+        contents = _list_objects(_s3_client())
+    except Exception as cause:
+        raise BackupError(f"Listing backups in S3 failed: {cause}") from cause
+    groups = _group_backups(contents)
+    summaries: list[dict[str, object]] = []
+    for database in sorted(groups):
+        backups = groups[database]
+        summaries.append(
+            {
+                "database": database,
+                "backup_count": len(backups),
+                "latest_backup_at": backups[0]["created_at"],
+                "total_size_bytes": sum(int(item["size_bytes"]) for item in backups),
+            }
+        )
+    return summaries
+
+
+def list_database_backups(database: str) -> dict[str, object]:
+    require_enabled()
+    _validate_database_name(database)
+    try:
+        contents = _list_objects(_s3_client(), prefix=f"{database}/")
+    except Exception as cause:
+        raise BackupError(f"Listing backups in S3 failed: {cause}") from cause
+    backups = _group_backups(contents).get(database, [])
+    if not backups:
+        raise BackupNotFoundError(f"No backups found for database '{database}'")
+    return {"database": database, "backups": backups}
 
 
 def restore_backup(database: str, key: str) -> str:

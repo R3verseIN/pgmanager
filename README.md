@@ -106,7 +106,7 @@ Account passwords are not stored. Copy the full connection string right after cr
 
 - Enable with the four `S3_*` variables; leave them empty to disable. A partial set is a startup error.
 - Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are `pg_dump` custom-format objects at `<database>/<database>-<timestamp>.dump`; nothing is stored locally.
-- The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Restore creates the database if missing, or drops and recreates it if present.
+- The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Open a database from that list to see its backups and restore one; restore creates the database if missing, or drops and recreates it if present.
 - Deleting a database keeps its backups and schedule.
 
 ## Rate limiting
@@ -149,7 +149,8 @@ App client ──PG─────┘              └─PG───────
 | PUT | `/api/backups/schedules/{database}` | Set backup interval (minutes) and retention |
 | DELETE | `/api/backups/schedules/{database}` | Remove a database's backup schedule |
 | POST | `/api/backups/schedules/{database}/run` | Back up now |
-| GET | `/api/backups` | List backups directly from S3, grouped by database |
+| GET | `/api/backups` | List backup databases directly from S3 (summaries) |
+| GET | `/api/backups/{database}` | List backups for one database directly from S3 |
 | POST | `/api/backups/restore` | Restore `{database, key}` from S3 |
 
 ## Development

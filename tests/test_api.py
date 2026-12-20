@@ -1,8 +1,9 @@
 import time
+from datetime import datetime, timezone
 
 import pytest
 
-from backend import db, main, pgbouncer
+from backend import backup, config, db, main, pgbouncer
 
 
 @pytest.fixture
@@ -194,3 +195,154 @@ def test_reset_password_success(authed_client, monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"ok": True}
     assert any("ALTER ROLE" in t and "new-secret" in t for t, _ in calls)
+
+
+def _fake_s3_backups() -> list[dict]:
+    return [
+        {
+            "Key": "appdb/appdb-20261220T183900Z.dump",
+            "Size": 100,
+            "LastModified": datetime(2026, 12, 20, 18, 39, tzinfo=timezone.utc),
+        },
+        {
+            "Key": "appdb/appdb-20261219T183900Z.dump",
+            "Size": 50,
+            "LastModified": datetime(2026, 12, 19, 18, 39, tzinfo=timezone.utc),
+        },
+        {
+            "Key": "other/other-20261220T170000Z.dump",
+            "Size": 30,
+            "LastModified": datetime(2026, 12, 20, 17, 0, tzinfo=timezone.utc),
+        },
+        {
+            "Key": "appdb/notes.txt",
+            "Size": 5,
+            "LastModified": datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc),
+        },
+    ]
+
+
+def test_backup_databases_returns_summaries(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(backup, "_s3_client", lambda: object())
+    monkeypatch.setattr(
+        backup,
+        "_list_objects",
+        lambda client, prefix=None: _fake_s3_backups(),
+    )
+
+    response = authed_client.get("/api/backups")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "database": "appdb",
+            "backup_count": 2,
+            "latest_backup_at": "2026-12-20T18:39:00Z",
+            "total_size_bytes": 150,
+        },
+        {
+            "database": "other",
+            "backup_count": 1,
+            "latest_backup_at": "2026-12-20T17:00:00Z",
+            "total_size_bytes": 30,
+        },
+    ]
+
+
+def test_database_backups_uses_database_prefix(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(backup, "_s3_client", lambda: object())
+    prefixes: list[str | None] = []
+
+    def fake_list(client, prefix=None):
+        prefixes.append(prefix)
+        return _fake_s3_backups()
+
+    monkeypatch.setattr(backup, "_list_objects", fake_list)
+
+    response = authed_client.get("/api/backups/appdb")
+
+    assert response.status_code == 200
+    assert prefixes == ["appdb/"]
+    body = response.json()
+    assert body["database"] == "appdb"
+    assert [item["filename"] for item in body["backups"]] == [
+        "appdb-20261220T183900Z.dump",
+        "appdb-20261219T183900Z.dump",
+    ]
+
+
+def test_database_backups_not_found(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(backup, "_s3_client", lambda: object())
+    monkeypatch.setattr(
+        backup,
+        "_list_objects",
+        lambda client, prefix=None: _fake_s3_backups(),
+    )
+
+    response = authed_client.get("/api/backups/missing")
+
+    assert response.status_code == 404
+    assert "missing" in response.json()["detail"]
+
+
+def test_database_backups_rejects_protected_database(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+
+    response = authed_client.get("/api/backups/postgres")
+
+    assert response.status_code == 400
+
+
+def test_backups_disabled(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", False)
+
+    response = authed_client.get("/api/backups")
+
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "database", ["postgres", "template0", "template1", "pgmanager"]
+)
+def test_create_user_rejects_protected_database(authed_client, monkeypatch, database):
+    calls: list[tuple] = []
+    monkeypatch.setattr(
+        db, "run", lambda *args, **kwargs: calls.append((args, kwargs)) or []
+    )
+
+    response = authed_client.post(
+        "/api/users",
+        json={
+            "username": "alice",
+            "password": "secret",
+            "database": database,
+            "account_type": "app",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Database is protected"}
+    assert calls == []
+
+
+def test_make_full_access_rejects_protected_database(authed_client, monkeypatch):
+    calls: list[tuple] = []
+
+    def fake_run(query, params=None, **kwargs):
+        calls.append((str(query), params, kwargs))
+        if "SELECT database_name, account_type FROM managed_users" in str(query):
+            return [("pgmanager", "app")]
+        return []
+
+    monkeypatch.setattr(db, "run", fake_run)
+
+    response = authed_client.patch(
+        "/api/users/alice/access", json={"account_type": "full"}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Database is protected"}
+    assert not any("ALTER DATABASE" in t or "UPDATE managed_users" in t for t, _, _ in calls)
