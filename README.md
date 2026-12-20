@@ -5,215 +5,102 @@
 <h1 align="center">pgmanager</h1>
 
 <p align="center">
-  Self-hosted PostgreSQL management panel with built-in PgBouncer connection pooling.
-</p>
-
-<p align="center">
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#configuration">Configuration</a> ·
-  <a href="#admin-cli">Admin CLI</a> ·
-  <a href="#development">Development</a> ·
-  <a href="LICENSE">License</a>
+  A tiny self-hosted tool to create PostgreSQL databases and users in front of PgBouncer.
 </p>
 
 ---
 
-## Why pgmanager?
+## What it does
 
-**Security first.** PostgreSQL should never be exposed directly to the internet. pgmanager puts PgBouncer in front as a controlled gateway — handling connection pooling, HBA-based auth, and IP allowlisting. No open ports, no attack surface.
+- **Create a database** and **create a user** (username + password + database).
+- **Delete** either one.
+- Everything accessible from the panel is protected by one Basic-auth account.
+- Applications connect through **PgBouncer only**. The raw PostgreSQL port is never published to the host.
 
-**Low footprint.** The Go backend compiles to a single static binary with the React+Vite UI embedded via `//go:embed`. No nginx, no separate Node process — one container, one process, ~10MB RAM.
+There are no roles, no sessions, no multi-user accounts, no SQL console, no data browser, no backups, no settings screens. Just the two operations you need.
 
-**Self-contained.** Three Docker containers. No external services, no cloud dependencies. Clone, configure, run.
-
-## Features
-
-- **Database Management** — Create and delete databases through the web UI
-- **Table Operations** — Create tables, add/drop columns, manage schema
-- **Data Browser** — View, insert, update, delete rows with pagination and sorting
-- **SQL Console** — Run queries with built-in safety guards (dangerous statements rejected, 10s timeout)
-- **User Management** — Create PostgreSQL users with granular access levels (read, write, ddl, full) and IP allowlisting
-- **Auth Users** — Manage web app login accounts with admin/dev/viewer roles
-- **Backup & Restore** — Stream backups via `pg_dump`, restore with `pg_restore`, inspect dump contents
-- **PgBouncer Control** — Toggle database access, configure pool mode/size, live reload
-- **Audit Logging** — Every action logged with user, IP, timestamp, and detail
-- **Admin CLI** — Recovery tool for user management when the web UI is inaccessible
-
-## Quick Start
-
-### Prerequisites
-
-- Docker and Docker Compose
-
-### 1. Clone and configure
+## Quick start
 
 ```bash
-git clone https://github.com/R3verseIN/pgmanager.git
-cd pgmanager
 cp .env.example .env
-```
-
-Edit `.env` and set strong passwords:
-
-```env
-POSTGRES_PASSWORD=your-secure-password-here
-PGBOUNCER_AUTH_PASSWORD=your-secure-password-here
-```
-
-> **Password constraints:** 8-72 characters. Only alphanumeric characters, `_`, and `-` are allowed. Special characters like `!@#$%^&*` are **not supported** and will cause init failures.
-
-### 2. Build and start
-
-```bash
+# edit .env: set username and password
 docker compose up --build -d
 ```
 
-The `--build` flag ensures the latest code is compiled on first run (or after updates).
-
-### 3. Open
-
-Navigate to **http://localhost:8080**. The setup wizard will guide you through creating your first admin account.
-
-**That's it.** The init scripts handle all PostgreSQL configuration automatically on startup.
-
-## Architecture
-
-pgmanager runs three containers in an isolated Docker network:
-
-- **app** (`:8080`) — Go backend with embedded React UI. The admin panel.
-- **db** (`:5432` internal) — PostgreSQL 17. Never exposed to the host.
-- **pgbouncer** (`:5432` external) — Connection pooler and security gateway.
-
-**Internal path** — Admins log into the web panel at `:8080` to manage everything.
-
-**External path** — App code connects via PgBouncer at `:5432` using credentials created through the admin panel. Similar to how Supabase gives you a connection string.
-
-See [docs/architecture.md](docs/architecture.md) for the full breakdown.
+Open **http://localhost:8080** and enter the `username` / `password` from `.env`.
 
 ## Configuration
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `POSTGRES_PASSWORD` | PostgreSQL superuser password | Yes |
-| `PGBOUNCER_AUTH_PASSWORD` | PgBouncer auth proxy password | Yes |
-| `PGMANAGER_HOST` | Hostname/IP for user connection strings (e.g., `pg.example.com:5432`). Auto-detected from the web UI's Host header if not set. | No |
+`.env` contains exactly two values:
 
-**Password rules:**
-- 8-72 characters
-- Only `a-z`, `A-Z`, `0-9`, `_`, `-`
-- No special characters (`!@#$%^&*()` etc.)
+```env
+username=admin
+password=change-me
+```
 
-### Exposed Ports
+Internal PostgreSQL and PgBouncer passwords are generated on first boot, stored in the data volume, and never appear in `.env`.
+
+### Ports
 
 | Port | Service | Purpose |
 |------|---------|---------|
-| `8080` | App | Web UI and API |
-| `5432` | PgBouncer | External client connections (PostgreSQL protocol) |
+| `8080` | app | Panel UI and API (Basic auth) |
+| `5432` | pgbouncer | Application connections (PostgreSQL protocol) |
 
-> **Note:** The internal PostgreSQL port is not exposed to the host. All external connections must go through PgBouncer on port `5432`.
+The database container has **no published port**.
 
-### Connecting Other Docker Compose Projects
+## Connecting an application
 
-Other Docker Compose projects on the same machine can connect to pgmanager's database via the shared `pgmanager` Docker network.
+Create a database, then a user assigned to it. Connect with:
 
-**Other project's `docker-compose.yml`:**
-
-```yaml
-services:
-  myapp:
-    environment:
-      DATABASE_URL: postgres://myuser:mypass@pgbouncer:5432/mydb
-    networks:
-      - pgmanager
-
-networks:
-  pgmanager:
-    external: true
+```
+postgresql://USER:PASSWORD@YOUR-HOST:5432/DATABASE
 ```
 
-Use `pgbouncer` as the hostname — Docker resolves it automatically. Credentials are managed through the pgmanager admin panel.
+Created users may connect from **any IP** through PgBouncer. PgBouncer uses `scram-sha-256` with an `auth_query` that reads live role password hashes from PostgreSQL, so a deleted user stops working immediately.
 
-## User Roles
+## Architecture
 
-| Role | Permissions |
-|------|-------------|
-| **admin** | Full access — manage users, databases, settings, backups |
-| **dev** | Query assigned databases (reads and writes) |
-| **viewer** | Read-only access to all databases |
+- **db** — PostgreSQL 17, private network only. Never exposed to the host.
+- **app** — Python/FastAPI serving a small React UI. Talks directly to `db` over the private network because `CREATE DATABASE` / `CREATE ROLE` cannot run through PgBouncer.
+- **pgbouncer** — the only external database entry point. Transaction pooling with HBA rules generated by the app on every create/delete.
 
-## First-Time Setup
+The app writes `pg_hba.conf` into a shared volume and sends `RELOAD` to PgBouncer, so new rules take effect immediately without a restart.
 
-1. Open `http://localhost:8080`
-2. The setup wizard appears automatically on fresh installs
-3. Create your admin account (username + password)
-4. You're in — create databases, add users, start working
+## API
 
-The setup wizard is **one-time-only**. If you get locked out, use the [Admin CLI](#admin-cli) to recover.
+| Method | Path | Body | Description |
+|--------|------|------|-------------|
+| GET | `/api/databases` | — | List databases |
+| POST | `/api/databases` | `{"name": "..."}` | Create database |
+| DELETE | `/api/databases/{name}` | — | Delete database |
+| GET | `/api/users` | — | List users |
+| POST | `/api/users` | `{"username", "password", "database"}` | Create user |
+| DELETE | `/api/users/{username}` | — | Delete user |
 
-## Admin CLI
-
-Interactive recovery tool for user management when the web UI is inaccessible.
-
-```bash
-docker compose exec -T db python3 /scripts/admin.py
-```
-
-Commands: list users, create user, delete user, reset password, change role.
-
-See [docs/admin-cli.md](docs/admin-cli.md) for full documentation and recovery scenarios.
-
-## Security
-
-- **No direct DB exposure** — PostgreSQL is not accessible from outside the Docker network
-- **PgBouncer as gateway** — HBA-based auth, per-user IP allowlisting, transaction pooling
-- **SQL Console guards** — Dangerous statements (`DROP DATABASE`, `ALTER ROLE`, `GRANT`, `REVOKE`, `TRUNCATE`) rejected in the SQL Console to prevent accidental damage
-- **Statement timeout** — 10-second limit on SQL Console queries
-- **Password hashing** — bcrypt
-- **Session security** — HttpOnly, SameSite=Strict cookies, 24-hour expiry
-- **Protected databases** — `template0`, `template1`, `postgres`, `pgmanager` cannot be created or deleted through the UI
-- **Audit trail** — All state-changing actions logged with user, IP, and timestamp
-
-
+All `/api/*` routes require Basic auth. `GET /health` is public.
 
 ## Development
 
-### Tech Stack
-
-- **Backend:** Go 1.26, pgx/v5, `//go:embed` for UI assets
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS v4, Radix UI
-- **Database:** PostgreSQL 17, PgBouncer (transaction pooling)
-
-### Build locally
-
 ```bash
-# Frontend
+# UI
 cd backend/ui
 bun install
 bun run build
 
-# Backend (embeds UI from ui/dist)
+# Local API
 cd backend
-go build -o pgmanager .
+pip install -r requirements.txt
+# requires the env vars from docker-compose.yml and a built UI in backend/static
+uvicorn app.main:app --reload --port 8080
 ```
 
-### Run tests
+Run the end-to-end suite:
 
 ```bash
-# Backend tests
-cd backend
-go test ./...
-
-```
-
-### Full Docker build
-
-```bash
-docker compose build
-docker compose up -d
+make test-e2e
 ```
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 r3versein
+[MIT](LICENSE)

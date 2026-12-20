@@ -1,13 +1,6 @@
 node_modules/
 dist/
-.pgmanager
-*.exe
-.env
-target/
-backend/pgmanager
+backend/static/
 __pycache__/
 *.pyc
-
-# pgbackrest-setup tool
-scripts/pgbackrest-setup/pgbackrest-setup
-scripts/pgbackrest-setup/pgbackrest.env
+.env

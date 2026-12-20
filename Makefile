@@ -1,32 +1,22 @@
-.PHONY: build test test-unit test-integration test-e2e lint fmt clean
+.PHONY: build up down test test-e2e logs clean
 
 build:
-	cd backend && go build ./...
+	docker compose build
 
-test:
-	cd backend && go test ./... -count=1
+up:
+	docker compose up -d --build
 
-test-v:
-	cd backend && go test -v ./... -count=1
+down:
+	docker compose down
 
-test-unit:
-	cd backend && go test ./internal/handler/core/ ./internal/handler/testutil/ ./internal/platform/... -count=1
-
-test-integration:
-	cd backend && go test -tags integration ./internal/handler/... -count=1 -timeout 10m
+test: test-e2e
 
 test-e2e:
 	docker compose -f docker-compose.test.yml -p pgtest up --build --abort-on-container-exit --exit-code-from e2e e2e
 	docker compose -f docker-compose.test.yml -p pgtest down -v
 
-lint:
-	cd backend && go vet ./...
-	cd backend && go vet -tags integration ./...
-
-fmt:
-	cd backend && gofmt -l .
-	cd backend && gofmt -w .
+logs:
+	docker compose logs -f
 
 clean:
-	cd backend && go clean -testcache
-	docker ps -a --filter "label=org.testcontainers" -q | xargs -r docker rm -f
+	docker compose -f docker-compose.test.yml -p pgtest down -v

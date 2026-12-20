@@ -3,16 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.db
-      args:
-        TARGETARCH: ${TARGETARCH:-amd64}
     environment:
       POSTGRES_USER: pgmanager
       POSTGRES_DB: pgmanager
-      POSTGRES_PASSWORD: pgmanager
-      PGBOUNCER_AUTH_PASSWORD: pgmanager
-      PGPASSWORD: pgmanager
-      PGUSER: pgmanager
-      PGDATABASE: pgmanager
+      POSTGRES_PASSWORD: pgmanager-bootstrap
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,27 +19,20 @@ services:
   app:
     build:
       context: .
-      args:
-        TARGETARCH: ${TARGETARCH:-amd64}
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["echo -n 'pgmanager' > /tmp/pgmanager-password && exec pgmanager"]
     ports:
       - "8081:8080"
     environment:
-      DATABASE_URL: postgres://pgmanager:pgmanager@db:5432/pgmanager?sslmode=disable
+      username: admin
+      password: admin
       PGHOST: db
       PGPORT: "5432"
       PGUSER: pgmanager
       PGDATABASE: pgmanager
-      PGBOUNCER_AUTH_PASSWORD: pgmanager
-      PGPASSWORD: pgmanager
-      PGDATA: /var/lib/postgresql/data
-      SECRET_PATH: /tmp/pgmanager-password
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbouncer_shared:/etc/pgbouncer/shared
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/ || exit 1"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
       interval: 3s
       timeout: 5s
       retries: 30
@@ -53,11 +40,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      pgbouncer:
+        condition: service_started
 
   pgbouncer:
     build:
       context: .
       dockerfile: Dockerfile.pgbouncer
+    ports:
+      - "5433:6432"
     volumes:
       - pgdata:/var/lib/postgresql/data:ro
       - pgbouncer_shared:/etc/pgbouncer/shared
@@ -71,10 +62,13 @@ services:
       dockerfile: Dockerfile.e2e
     environment:
       PGMANAGER_URL: http://app:8080
-      PG_DSN: postgresql://pgmanager:pgmanager@db:5432/pgmanager?sslmode=disable
+      PGMANAGER_USERNAME: admin
+      PGMANAGER_PASSWORD: admin
     depends_on:
       app:
         condition: service_healthy
+      pgbouncer:
+        condition: service_started
 
 volumes:
   pgdata:

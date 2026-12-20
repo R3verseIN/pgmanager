@@ -3,13 +3,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.db
-      args:
-        TARGETARCH: ${TARGETARCH:-amd64}
     environment:
       POSTGRES_USER: pgmanager
       POSTGRES_DB: pgmanager
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:?PGBOUNCER_AUTH_PASSWORD is required}
+      # Bootstrap value for initdb only. pgmanager-init.py replaces it with a
+      # generated secret stored in the volume. The port is never published.
+      POSTGRES_PASSWORD: pgmanager-bootstrap
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,23 +21,22 @@ services:
   app:
     build:
       context: .
-      args:
-        TARGETARCH: ${TARGETARCH:-amd64}
     ports:
       - "8080:8080"
+    env_file: .env
     environment:
-      SECRET_PATH: /var/lib/postgresql/data/pgmanager-password
       PGHOST: db
       PGPORT: "5432"
       PGUSER: pgmanager
       PGDATABASE: pgmanager
-      PGBOUNCER_AUTH_PASSWORD: /var/lib/postgresql/data/pgbouncer-auth-password
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbouncer_shared:/etc/pgbouncer/shared
     depends_on:
       db:
         condition: service_healthy
+      pgbouncer:
+        condition: service_started
 
   pgbouncer:
     build:

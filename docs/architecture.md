@@ -1,145 +1,58 @@
 # Architecture
 
-pgmanager is a self-hosted PostgreSQL management platform with three core components: a Go backend with an embedded React UI, a PostgreSQL 17 database, and PgBouncer as a connection pooler and security gateway.
+pgmanager is three containers: PostgreSQL 17, a small Python/FastAPI app, and PgBouncer.
 
-## Design Philosophy
-
-### Security First
-
-PostgreSQL should never be exposed directly to the internet. Every open port is an attack surface. pgmanager enforces this by:
-
-- Never exposing the PostgreSQL port — the `db` container's port 5432 is only reachable within the Docker network
-- PgBouncer as the sole gateway — all external connections go through PgBouncer, which enforces HBA-based authentication and per-user IP allowlisting
-- Protected system databases — `template0`, `template1`, `postgres`, and `pgmanager` cannot be modified through the UI
-- SQL Console guards — dangerous statements like `DROP DATABASE`, `ALTER ROLE`, `GRANT`, `REVOKE`, `TRUNCATE` are rejected in the SQL Console to prevent accidental damage
-
-Direct database exposure creates two risks: security (brute force, SQL injection, unauthorized access) and scalability (PostgreSQL allocates shared memory per connection; uncontrolled connections exhaust resources). PgBouncer solves both by multiplexing many client connections through a limited pool of server connections.
-
-> **Password constraint:** Only alphanumeric characters, `_`, and `-` are allowed. Special characters are not supported due to how passwords are passed to PostgreSQL tools (`psql`, `pg_dump`, `pg_restore`) via environment variables.
-
-### Low Memory Footprint
-
-The Go backend compiles to a single static binary. The React+Vite frontend is embedded directly into the binary via `//go:embed`. No nginx or reverse proxy needed, no separate Node.js process for serving the UI, ~7MB RAM usage for the entire backend. One container, one process, minimal attack surface.
-
-### Self-Contained
-
-Everything runs in three Docker containers: `db` (PostgreSQL 17), `app` (Go binary with embedded React UI), and `pgbouncer` (connection pooling gateway). No external dependencies. Data persists via Docker volumes. Passwords are stored as files in the shared volume, not in environment variables.
-
-## System Overview
-
-pgmanager runs three containers in an isolated Docker network named `pgmanager`. The `app` container exposes port 8080 (web UI) and the `pgbouncer` container exposes port 5432 (client connections). PostgreSQL on the `db` container is never exposed to the host — it's only reachable within the Docker network by the other two containers.
-
-Other Docker Compose projects on the same machine can join the `pgmanager` network to connect directly to PgBouncer. Add `networks: pgmanager: external: true` to the other project's compose file and use `pgbouncer` as the hostname (e.g., `postgres://user:pass@pgbouncer:5432/mydb`).
-
-## Two Access Paths
-
-pgmanager serves two distinct use cases through two separate network paths:
-
-### 1. Internal — Admin Panel
+## Network model
 
 ```
-Browser ──▶ App :8080 ──▶ DB :5432
+Browser ──Basic auth──▶ app :8080
+                          │ private network only
+                          ▼
+                        db :5432   (no published port)
+                          ▲
+Application ──:5432──▶ pgbouncer :6432 ──auth_query──▶ db
 ```
 
-Administrators, developers, and viewers log into the web UI to manage databases and tables, browse and edit data, run SQL queries, create and manage PostgreSQL users, perform backups and restores, configure PgBouncer, and view audit logs. Authentication is session-based (cookie). The Go backend translates UI actions into PostgreSQL operations.
+The raw PostgreSQL port is never published to the host. External applications can only reach the database through PgBouncer.
 
-### 2. External — Application Clients
+The app connects to `db:5432` directly over the private Docker network. This is required because `CREATE DATABASE` and `CREATE ROLE` cannot be executed through a transaction-pooled PgBouncer session. This connection is internal and does not expose the database.
+
+## Authentication
+
+The panel has one account. `.env` holds only `username` and `password`, checked with HTTP Basic auth on every `/api/*` request and on the UI itself. There are no sessions, roles, or user tables in the panel.
+
+PostgreSQL's superuser password and PgBouncer's auth-user password are generated on first boot and written to the data volume. Nothing about them lives in `.env`.
+
+## User and database creation
+
+Creating a user:
+
+1. Validates the name and checks that the target database exists.
+2. Creates a login role with the given password.
+3. Grants `CONNECT` on the database and `USAGE` on `public`.
+4. Grants read/write on existing and future tables in `public`.
+5. Records the user → database assignment in `managed_users` inside the internal `pgmanager` database.
+6. Regenerates PgBouncer's HBA rules.
+
+Deleting a user drops owned objects in its database, then drops the role and its assignment, then regenerates HBA rules.
+
+Deleting a database terminates its connections, drops it, then regenerates HBA rules. System databases (`postgres`, `template0`, `template1`, `pgmanager`) are protected.
+
+## PgBouncer
+
+`pgbouncer.ini` uses a wildcard database entry (`* = host=db port=5432`), so every database created in the panel is reachable without editing PgBouncer's database list.
+
+Authentication uses `auth_type = hba` and an `auth_query` calling `pgbouncer_get_user()`, which reads the live password hash from `pg_authid`. A deleted role therefore cannot authenticate anymore.
+
+The app writes `/etc/pgbouncer/shared/pg_hba.conf` with one rule per managed user:
 
 ```
-App Code ──▶ PgBouncer :5432 ──▶ DB :5432
+host <database> <user> 0.0.0.0/0 scram-sha-256
+host <database> <user> ::0/0 scram-sha-256
 ```
 
-Application code connects to PostgreSQL using credentials created through the admin panel. This is similar to how Supabase provides connection strings:
+followed by a catch-all `reject`. Access is allowed from any IP by design. The app then sends `RELOAD` to PgBouncer's admin console, so the new rules take effect immediately without restarting the process.
 
-```
-postgresql://app_user:password@your-host:5432/mydb
-```
+## Failures are loud
 
-**Connection string host resolution:** When a user is created, the connection string's host is determined automatically:
-- If `PGMANAGER_HOST` is set, it is used as-is (e.g., `pg.example.com:5432`). Include the port if non-default.
-- If `PGMANAGER_HOST` is not set, the host is auto-detected from the web UI's `Host` header (e.g., accessing via `http://192.168.0.13:8080` yields host `192.168.0.13:5432`).
-
-This means connection strings adapt to how you access the web UI — no hardcoded IPs needed when accessing from the same network.
-
-PgBouncer handles authentication (verifies credentials against PostgreSQL roles), connection pooling (multiplexes 100+ client connections through 20 server connections), IP allowlisting (per-user firewall rules in `pg_hba.conf`), and transaction pooling (releases server connections between transactions for efficiency).
-
-## Authentication Model
-
-### Web UI
-
-Sessions are managed via `session_id` cookies with HttpOnly, SameSite=Strict, and 24-hour expiry. Passwords are hashed with bcrypt. The setup wizard is one-time-only — after the first admin is created, it never appears again. If `auth_users` is dropped while the setup flag exists, you're locked out and must use the Admin CLI.
-
-### External Clients (PgBouncer)
-
-PgBouncer uses HBA-based authentication: the client connects with username/password, PgBouncer queries the `pgbouncer_get_user()` function to look up the role, HBA rules are checked (per-user IP allowlist), and if allowed, the connection is authenticated against PostgreSQL's password hash. HBA files are regenerated on every user change and PgBouncer is reloaded automatically.
-
-The internal PgBouncer HBA rules follow this order:
-1. `pgbouncer_auth` — trust (PgBouncer connects as this user to look up password hashes via `auth_query`; SELECT-only on `pgbouncer_get_user()`)
-2. `pgmanager` — scram-sha-256 (app superuser; requires password auth)
-3. Per-user rules — scram-sha-256 with IPs from the `allowed_ips` JSONB column
-4. Catch-all reject — blocks any unmatched connection
-
-## Authorization
-
-### Web UI Roles
-
-- **admin** — Full access. All routes, all databases, user management, PgBouncer config.
-- **dev** — Assigned databases only. Can read/write data and run queries, but scoped to specific databases via the `dev_databases` table.
-- **viewer** — All databases, but read-only. No write operations.
-
-### PostgreSQL User Access Levels
-
-When creating a PostgreSQL user for external connections, admins assign an access level:
-
-- **read** — `SELECT` on all tables
-- **write** — `SELECT`, `INSERT`, `UPDATE`, `DELETE`
-- **ddl** — Write + `CREATE` on schema
-- **full** — All privileges on database and schema
-
-Write access is enforced at the API handler level — only `admin` and `dev` roles can perform writes.
-
-## PgBouncer Integration
-
-### Connection Pooling
-
-PgBouncer runs in transaction pooling mode. Clients connect on port 5432 (mapped from host), PgBouncer maintains a pool of server connections to PostgreSQL (default: 20 server connections, 100 max client connections), and server connections are released after each transaction via `DISCARD ALL`.
-
-### Dynamic HBA File Generation
-
-The Go backend generates PgBouncer's `pg_hba.conf` file dynamically via `RebuildPgBouncerHBA()`. It queries the `managed_users` table for all PostgreSQL users and their `allowed_ips`, builds HBA rules (`host all "username" <ip>/32 scram-sha-256`), writes to `/etc/pgbouncer/shared/pg_hba.conf` via a shared volume, and issues `RELOAD` to PgBouncer via the admin console.
-
-The generated rules follow a strict order:
-1. `pgbouncer_auth` trust rules (localhost + Docker CIDRs) — PgBouncer connects as this user to look up password hashes
-2. `pgmanager` scram-sha-256 rules (Docker CIDRs) — app superuser auth
-3. Per-user scram-sha-256 rules from `managed_users` — each user gets rules for their `allowed_ips`
-4. Catch-all reject — blocks any connection not matched above
-
-This runs on startup, every 5 minutes (periodic rebuild), after any user create/update/delete, and after any database create/delete.
-
-### Dynamic Database Configuration
-
-PgBouncer's `[databases]` section is also rebuilt dynamically from the `pgbouncer_databases` table. Allowed databases get entries like `dbname = host=db port=5432 dbname=dbname`, written to `pgbouncer.ini` via shared volume, then PgBouncer is reloaded.
-
-## Database Schema
-
-Seven tables power the system:
-
-- **auth_users** — Web UI login accounts (username, password_hash, role)
-- **sessions** — Active sessions (token, user_id, expires_at)
-- **managed_users** — PostgreSQL users for external access (username, database, access level, allowed_ips)
-- **dev_databases** — Database assignments for dev role users
-- **audit_log** — All actions logged (username, action, database, detail, ip, timestamp)
-- **system_config** — Key-value config (setup flag, PgBouncer settings)
-- **pgbouncer_databases** — Database allowlist for PgBouncer access
-
-Relationships: `auth_users` has many `sessions` and `dev_databases` (cascade delete). `managed_users` uses a composite key on `(username, database_name)`.
-
-## Init Scripts
-
-The startup flow runs through `pg-entrypoint.sh` in the `db` container. On first start, it delegates to Docker's standard `docker-entrypoint.sh` for `initdb`. On subsequent starts, it boots PostgreSQL temporarily, runs `pgmanager-init.py`, then stops the temporary instance and starts PostgreSQL normally.
-
-The init script validates environment variables, writes password files to the shared volume, ensures the PostgreSQL user exists with the correct password, ensures the database exists and is owned correctly, creates the `pgbouncer_auth` user and `pgbouncer_get_user()` function, configures HBA rules (scram-sha-256 for pgmanager, trust for pgbouncer_auth, reject external), and revokes CONNECT on system databases from PUBLIC.
-
-This runs on **every startup**, not just the first. Password files stay in sync with environment variables, the `pgbouncer_auth` function stays up to date, HBA rules are restored if tampered with, and system database protections are always enforced.
-
-PostgreSQL's `pg_hba.conf` is managed by the init script on first start. It replaces the default PG17 catch-all `host all all all scram-sha-256` line with scoped per-user rules and adds a marker comment (`# pgmanager-init: managed`) to skip replacement on subsequent runs.
+There are no silent fallbacks. Required environment variables are required; a missing UI build, missing shared volume, missing rule to replace, or unreadable error response raises an error instead of quietly continuing with a default.
