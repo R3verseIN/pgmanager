@@ -283,7 +283,7 @@ def public_config() -> dict[str, object]:
         "enable_lan": config.ENABLE_LAN,
         "enable_cloudflared": config.ENABLE_CLOUDFLARED,
         "enable_network": config.ENABLE_NETWORK,
-        "cloudflared_host": config.PGMANAGER_HOST or None,
+        "cloudflared_host": config.PGMANAGER_HOST,
     }
 
 

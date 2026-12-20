@@ -32,11 +32,21 @@ PGDATABASE = required("PGDATABASE")
 # the env gate when cloudflared is enabled.
 PGMANAGER_HOST = os.getenv("PGMANAGER_HOST", "")
 
+def boolean(name: str) -> bool:
+    value = required(name)
+    if value not in ("true", "false"):
+        raise RuntimeError(f"{name} must be exactly 'true' or 'false' (got '{value}')")
+    return value == "true"
+
+
 # Which access paths are enabled. The UI shows a connection string for every
 # enabled path so users can pick the one that reaches them.
-ENABLE_LAN = required("ENABLE_LAN") == "true"
-ENABLE_CLOUDFLARED = required("ENABLE_CLOUDFLARED") == "true"
-ENABLE_NETWORK = required("ENABLE_NETWORK") == "true"
+ENABLE_LAN = boolean("ENABLE_LAN")
+ENABLE_CLOUDFLARED = boolean("ENABLE_CLOUDFLARED")
+ENABLE_NETWORK = boolean("ENABLE_NETWORK")
+
+if ENABLE_CLOUDFLARED and not PGMANAGER_HOST:
+    raise RuntimeError("PGMANAGER_HOST is required when ENABLE_CLOUDFLARED=true")
 
 DATA_DIR = Path("/var/lib/postgresql/data")
 SECRET_PATH = DATA_DIR / "pgmanager-password"

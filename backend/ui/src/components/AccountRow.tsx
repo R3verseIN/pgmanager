@@ -3,7 +3,10 @@ import { Link } from "react-router-dom";
 
 import { messageOf, type ManagedUser } from "../api";
 import { copyText } from "../lib/clipboard";
-import { buildConnectionString } from "../lib/connection";
+import {
+  buildConnectionString,
+  connectionEndpoints,
+} from "../lib/connection";
 import { btnGhost, iconBtn, iconBtnDanger } from "../lib/ui";
 import { useToast } from "./Toast";
 
@@ -22,10 +25,15 @@ export default function AccountRow({
 }: AccountRowProps) {
   const toast = useToast();
   const database = encodeURIComponent(user.database);
-  const connectionString = buildConnectionString({
-    database: user.database,
-    username: user.username,
-  });
+  const endpoints = connectionEndpoints();
+  const primary = endpoints[0];
+  if (primary === undefined) {
+    throw new Error("No access path is enabled in .env");
+  }
+  const connectionString = buildConnectionString(
+    { database: user.database, username: user.username },
+    primary,
+  );
 
   async function copyConnectionString() {
     try {

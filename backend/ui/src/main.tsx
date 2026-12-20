@@ -13,7 +13,10 @@ if (rootElement === null) {
 }
 const root: HTMLElement = rootElement;
 
-function render() {
+// Config is public and always present. Do not render until it loads; a failure
+// surfaces instead of silently producing wrong connection strings.
+void getConfig().then((config) => {
+  setAppConfig(config);
   createRoot(root).render(
     <StrictMode>
       <BrowserRouter>
@@ -21,12 +24,4 @@ function render() {
       </BrowserRouter>
     </StrictMode>,
   );
-}
-
-// Load access configuration before rendering so connection strings reflect
-// every enabled path. If the request fails, connection.ts falls back to the
-// browser's own host.
-void getConfig()
-  .then(setAppConfig)
-  .catch(() => undefined)
-  .finally(render);
+});

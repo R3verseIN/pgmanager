@@ -2,11 +2,6 @@
 # Strict startup gate, sourced by make so exports reach docker compose.
 set -eu
 
-fail() {
-    echo "validate-env: $1" >&2
-    return 1 2>/dev/null || exit 1
-}
-
 [ -n "${username:-}" ] || { echo "validate-env: username is not set in .env" >&2; exit 1; }
 [ -n "${password:-}" ] || { echo "validate-env: password is not set in .env" >&2; exit 1; }
 [ -n "${ENABLE_LAN:-}" ] || { echo "validate-env: ENABLE_LAN is not set (true|false)" >&2; exit 1; }

@@ -36,15 +36,14 @@ function browserEndpoint(): { host: string; port: string } {
   return { host, port };
 }
 
-/** All enabled connection paths, so the UI can show one string per path. */
+/** All enabled connection paths. Config is loaded before render. */
 export function connectionEndpoints(): ConnectionEndpoint[] {
   const config = currentConfig;
-  const endpoints: ConnectionEndpoint[] = [];
-
   if (config === null) {
-    const { host, port } = browserEndpoint();
-    return [{ label: "This server", host, port, authority: `${host}:${port}` }];
+    throw new Error("Connection config has not been loaded");
   }
+
+  const endpoints: ConnectionEndpoint[] = [];
 
   if (config.enable_lan) {
     const { host, port } = browserEndpoint();
@@ -57,7 +56,10 @@ export function connectionEndpoints(): ConnectionEndpoint[] {
     });
   }
 
-  if (config.enable_cloudflared && config.cloudflared_host) {
+  if (config.enable_cloudflared) {
+    if (!config.cloudflared_host) {
+      throw new Error("ENABLE_CLOUDFLARED is on but no PGMANAGER_HOST was configured");
+    }
     const { host, port } = parseHost(config.cloudflared_host);
     endpoints.push({
       label: "Cloudflare Tunnel",
@@ -79,30 +81,15 @@ export function connectionEndpoints(): ConnectionEndpoint[] {
   }
 
   if (endpoints.length === 0) {
-    const { host, port } = browserEndpoint();
-    endpoints.push({
-      label: "This server",
-      host,
-      port,
-      authority: `${host}:${port}`,
-    });
+    throw new Error("No access path is enabled in .env");
   }
 
   return endpoints;
 }
 
-function primaryEndpoint(): ConnectionEndpoint {
-  const endpoints = connectionEndpoints();
-  const first = endpoints[0];
-  if (first === undefined) {
-    throw new Error("No connection endpoint is available");
-  }
-  return first;
-}
-
 export function buildConnectionString(
   options: { database: string; username?: string; password?: string },
-  endpoint: ConnectionEndpoint = primaryEndpoint(),
+  endpoint: ConnectionEndpoint,
 ): string {
   const { authority } = endpoint;
   const username =
@@ -116,7 +103,7 @@ export function buildConnectionString(
 
 export function buildConnectionTemplate(
   database: string,
-  endpoint: ConnectionEndpoint = primaryEndpoint(),
+  endpoint: ConnectionEndpoint,
 ): string {
   const { authority } = endpoint;
   return `postgresql://<user>@${authority}/${encodeURIComponent(database)}?sslmode=require`;

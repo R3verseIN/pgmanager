@@ -27,7 +27,7 @@ def test_config_exposes_enabled_paths(client):
     assert body["enable_lan"] is True
     assert body["enable_cloudflared"] is False
     assert body["enable_network"] is True
-    assert body["cloudflared_host"] is None
+    assert body["cloudflared_host"] == ""
 
 
 def test_auth_is_required(client):
