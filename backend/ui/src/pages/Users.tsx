@@ -61,7 +61,6 @@ export default function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        description="PostgreSQL logins that applications use to connect through PgBouncer."
         actions={
           <button
             type="button"
@@ -89,7 +88,6 @@ export default function UsersPage() {
         <EmptyState
           icon={Users}
           title="No users yet"
-          description="Create a user to give an application credentials for one database."
           actionLabel="New user"
           onAction={() => drawer.open("user")}
         />
@@ -138,7 +136,6 @@ export default function UsersPage() {
             <EmptyState
               icon={Search}
               title="No users match your filters"
-              description="No user matches the current search and database filter."
               actionLabel="Clear filters"
               onAction={clearFilters}
             />

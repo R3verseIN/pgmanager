@@ -5,7 +5,6 @@ import { btnPrimary, btnSecondary } from "../lib/ui";
 interface EmptyStateProps {
   icon: LucideIcon;
   title: string;
-  description: string;
   actionLabel: string;
   onAction: () => void;
   secondaryActionLabel?: string;
@@ -15,7 +14,6 @@ interface EmptyStateProps {
 export default function EmptyState({
   icon: Icon,
   title,
-  description,
   actionLabel,
   onAction,
   secondaryActionLabel,
@@ -29,9 +27,6 @@ export default function EmptyState({
       <h2 className="mt-4 text-[15px] font-semibold tracking-tight text-zinc-100">
         {title}
       </h2>
-      <p className="mx-auto mt-1.5 max-w-sm text-[13px] leading-relaxed text-zinc-400">
-        {description}
-      </p>
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
         <button type="button" className={btnPrimary} onClick={onAction}>
           {actionLabel}

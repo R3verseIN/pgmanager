@@ -70,9 +70,7 @@ export default function CreateUserForm({
   if (databases.length === 0) {
     return (
       <div>
-        <p className="text-[13px] leading-relaxed text-zinc-400">
-          A user needs a database to connect to. There are no databases yet.
-        </p>
+        <p className="text-[13px] text-zinc-400">No databases</p>
         <div className="mt-5 flex justify-end">
           <button
             type="button"
@@ -159,7 +157,7 @@ export default function CreateUserForm({
         <Field
           label="Password"
           htmlFor="user-password"
-          hint="This password is shown only while you create the user. It cannot be retrieved later."
+          hint="Cannot be retrieved later."
           error={passwordError}
         >
           <div className="flex gap-2">

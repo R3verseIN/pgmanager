@@ -5,7 +5,7 @@ pgmanager is three containers: PostgreSQL 17, a small Python/FastAPI app, and Pg
 ## Network model
 
 ```
-Browser ──Basic auth──▶ app :8080
+Browser ──session cookie──▶ app :8080
                           │ private network only
                           ▼
                         db :5432   (no published port)
@@ -19,7 +19,7 @@ The app connects to `db:5432` directly over the private Docker network. This is 
 
 ## Authentication
 
-The panel has one account. `.env` holds only `username` and `password`, checked with HTTP Basic auth on every `/api/*` request and on the UI itself. There are no sessions, roles, or user tables in the panel.
+The panel has one account. `.env` holds only `username` and `password`. `POST /api/auth/login` checks them and issues a server-side session (in-memory token, 12-hour expiry, `HttpOnly; SameSite=Strict` cookie); every `/api/*` route except login requires it, and logout deletes the token server-side. There are no roles or user tables in the panel. Restarting the app ends all sessions.
 
 PostgreSQL's superuser password and PgBouncer's auth-user password are generated on first boot and written to the data volume. Nothing about them lives in `.env`.
 

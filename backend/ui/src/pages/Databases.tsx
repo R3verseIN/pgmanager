@@ -58,7 +58,6 @@ export default function Databases() {
     <>
       <PageHeader
         title="Databases"
-        description="PostgreSQL databases that applications reach through PgBouncer."
         actions={
           <button
             type="button"
@@ -81,7 +80,6 @@ export default function Databases() {
         <EmptyState
           icon={Database}
           title="No databases yet"
-          description="Create a database before adding a user for an application."
           actionLabel="New database"
           onAction={() => drawer.open("database")}
         />
@@ -108,7 +106,6 @@ export default function Databases() {
             <EmptyState
               icon={Search}
               title="No databases match your search"
-              description={`Nothing matches “${query.trim()}”.`}
               actionLabel="Clear search"
               onAction={() => setQuery("")}
             />

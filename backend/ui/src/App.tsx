@@ -2,12 +2,14 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import Shell from "./components/Shell";
 import { ToastProvider } from "./components/Toast";
+import { AuthProvider, useAuth } from "./lib/auth";
 import { DataProvider } from "./lib/data";
 import Databases from "./pages/Databases";
+import Login from "./pages/Login";
 import Overview from "./pages/Overview";
 import UsersPage from "./pages/Users";
 
-export default function App() {
+function AuthedApp() {
   return (
     <ToastProvider>
       <DataProvider>
@@ -21,5 +23,25 @@ export default function App() {
         </Shell>
       </DataProvider>
     </ToastProvider>
+  );
+}
+
+function Gate() {
+  const { status } = useAuth();
+
+  if (status === "loading") {
+    return <div className="min-h-screen bg-ink" aria-hidden="true" />;
+  }
+  if (status === "anonymous") {
+    return <Login />;
+  }
+  return <AuthedApp />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
   );
 }

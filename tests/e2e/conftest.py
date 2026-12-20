@@ -13,7 +13,11 @@ class APIClient:
     def __init__(self, base_url: str, username: str, password: str):
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
-        self.session.auth = (username, password)
+        response = self.session.post(
+            self.base_url + "/api/auth/login",
+            json={"username": username, "password": password},
+        )
+        response.raise_for_status()
 
     def get(self, path: str):
         return self.session.get(self.base_url + path)

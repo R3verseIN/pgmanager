@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
-import { Database, LayoutDashboard, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Database, LayoutDashboard, LogOut, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
+import { useAuth } from "../lib/auth";
 import { useData } from "../lib/data";
 
 function navClass({ isActive }: { isActive: boolean }): string {
@@ -23,21 +24,20 @@ function CountBadge({ count }: { count: number | null }) {
 
 export default function Shell({ children }: { children: ReactNode }) {
   const { databases, users } = useData();
+  const { logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="border-b border-white/[0.06] bg-panel/70 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-b-0">
-        <div className="flex items-center gap-2.5 px-4 pt-4 pb-2 lg:px-5 lg:pt-5">
+        <div className="px-4 pt-4 pb-2 lg:px-5 lg:pt-5">
           <img
             src="/logo.png"
-            alt=""
-            width={28}
-            height={28}
-            className="h-7 w-7 rounded-md object-contain"
+            alt="pgmanager"
+            width={56}
+            height={56}
+            className="h-14 w-14 object-contain"
           />
-          <span className="text-[15px] font-semibold tracking-tight text-zinc-50">
-            pgmanager
-          </span>
         </div>
 
         <nav
@@ -60,9 +60,20 @@ export default function Shell({ children }: { children: ReactNode }) {
           </NavLink>
         </nav>
 
-        <p className="mt-auto hidden px-5 pt-6 pb-5 text-xs leading-relaxed text-zinc-500 lg:block">
-          Applications connect through PgBouncer on port 5432.
-        </p>
+        <div className="px-3 pt-1 pb-3 lg:mt-auto lg:px-3 lg:pt-6 lg:pb-4">
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={() => {
+              setLoggingOut(true);
+              void logout().finally(() => setLoggingOut(false));
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+          >
+            <LogOut size={16} aria-hidden="true" className="shrink-0" />
+            Log out
+          </button>
+        </div>
       </aside>
 
       <main className="min-w-0">

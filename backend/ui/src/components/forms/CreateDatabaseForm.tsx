@@ -75,7 +75,7 @@ export default function CreateDatabaseForm({
       <Field
         label="Database name"
         htmlFor="database-name"
-        hint="postgres, template0, template1 and pgmanager are reserved."
+        hint="Reserved: postgres, template0, template1, pgmanager."
         error={fieldError}
       >
         <input

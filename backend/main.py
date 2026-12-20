@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
 from pydantic import BaseModel
@@ -17,7 +17,9 @@ from pydantic import BaseModel
 from . import config, db, pgbouncer
 
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
-security = HTTPBasic()
+SESSION_COOKIE = "pgmanager_session"
+SESSION_TTL_SECONDS = 12 * 60 * 60
+_sessions: dict[str, float] = {}
 
 
 @asynccontextmanager
@@ -34,17 +36,73 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="pgmanager", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 
-def require_auth(credentials: HTTPBasicCredentials = Depends(security)) -> str:
-    valid = secrets.compare_digest(
-        credentials.username, config.PANEL_USERNAME
-    ) and secrets.compare_digest(credentials.password, config.PANEL_PASSWORD)
-    if not valid:
+def _prune_expired_sessions() -> None:
+    now = time.monotonic()
+    expired = [token for token, expiry in _sessions.items() if expiry <= now]
+    for token in expired:
+        del _sessions[token]
+
+
+def require_session(request: Request) -> str:
+    _prune_expired_sessions()
+    token = request.cookies.get(SESSION_COOKIE)
+    if token is None or token not in _sessions:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated.",
+        )
+    return token
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def login(req: LoginRequest, request: Request, response: Response) -> dict[str, bool]:
+    username_valid = secrets.compare_digest(req.username, config.PANEL_USERNAME)
+    password_valid = secrets.compare_digest(req.password, config.PANEL_PASSWORD)
+    if not (username_valid and password_valid):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
-            headers={"WWW-Authenticate": 'Basic realm="pgmanager"'},
         )
-    return credentials.username
+    _prune_expired_sessions()
+    token = secrets.token_urlsafe(32)
+    _sessions[token] = time.monotonic() + SESSION_TTL_SECONDS
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+    )
+    return {"ok": True}
+
+
+@app.post("/api/auth/logout")
+def logout(
+    request: Request,
+    response: Response,
+    token: str = Depends(require_session),
+) -> dict[str, bool]:
+    _sessions.pop(token, None)
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+    )
+    return {"ok": True}
+
+
+@app.get("/api/auth/session", dependencies=[Depends(require_session)])
+def session() -> dict[str, bool]:
+    return {"ok": True}
 
 
 def check_name(value: str, label: str = "name") -> str:
@@ -63,7 +121,7 @@ class UserRequest(BaseModel):
     database: str
 
 
-@app.get("/api/databases", dependencies=[Depends(require_auth)])
+@app.get("/api/databases", dependencies=[Depends(require_session)])
 def list_databases() -> list[dict[str, str]]:
     rows = db.run(
         "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
@@ -75,7 +133,7 @@ def list_databases() -> list[dict[str, str]]:
     ]
 
 
-@app.post("/api/databases", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_auth)])
+@app.post("/api/databases", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_session)])
 def create_database(req: DatabaseRequest) -> dict[str, str]:
     name = check_name(req.name, "database name")
     if name in config.PROTECTED_DATABASES:
@@ -88,7 +146,7 @@ def create_database(req: DatabaseRequest) -> dict[str, str]:
     return {"name": name}
 
 
-@app.delete("/api/databases/{name}", dependencies=[Depends(require_auth)])
+@app.delete("/api/databases/{name}", dependencies=[Depends(require_session)])
 def delete_database(name: str) -> dict[str, bool]:
     name = check_name(name, "database name")
     if name in config.PROTECTED_DATABASES:
@@ -108,7 +166,7 @@ def delete_database(name: str) -> dict[str, bool]:
     return {"ok": True}
 
 
-@app.get("/api/users", dependencies=[Depends(require_auth)])
+@app.get("/api/users", dependencies=[Depends(require_session)])
 def list_users() -> list[dict[str, str]]:
     rows = db.run(
         "SELECT username, database_name FROM managed_users ORDER BY username"
@@ -116,7 +174,7 @@ def list_users() -> list[dict[str, str]]:
     return [{"username": user, "database": database} for user, database in rows]
 
 
-@app.post("/api/users", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_auth)])
+@app.post("/api/users", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_session)])
 def create_user(req: UserRequest) -> dict[str, str]:
     username = check_name(req.username, "username")
     database = check_name(req.database, "database name")
@@ -166,7 +224,7 @@ def create_user(req: UserRequest) -> dict[str, str]:
     return {"username": username, "database": database}
 
 
-@app.delete("/api/users/{username}", dependencies=[Depends(require_auth)])
+@app.delete("/api/users/{username}", dependencies=[Depends(require_session)])
 def delete_user(username: str) -> dict[str, bool]:
     username = check_name(username, "username")
     row = db.run(
@@ -198,7 +256,7 @@ app.mount(
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
-def spa(full_path: str, _: str = Depends(require_auth)):
+def spa(full_path: str):
     if full_path.startswith("api/"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
 

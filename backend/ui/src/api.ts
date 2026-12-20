@@ -7,9 +7,20 @@ export interface ManagedUser {
   database: string;
 }
 
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
@@ -19,9 +30,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body: unknown = await response.json();
     if (typeof body !== "object" || body === null || !("detail" in body)) {
-      throw new Error("The server returned an unexpected error response.");
+      throw new HttpError(
+        response.status,
+        "The server returned an unexpected error response.",
+      );
     }
-    throw new Error(String((body as { detail: unknown }).detail));
+    throw new HttpError(
+      response.status,
+      String((body as { detail: unknown }).detail),
+    );
   }
 
   return (await response.json()) as T;
@@ -29,6 +46,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function isUnauthorized(cause: unknown): boolean {
+  return cause instanceof HttpError && cause.status === 401;
+}
+
+export interface Credentials {
+  username: string;
+  password: string;
+}
+
+export function login(credentials: Credentials): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(credentials),
+  });
+}
+
+export function logout(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+}
+
+export function getSession(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/auth/session");
 }
 
 export function listDatabases(): Promise<Database[]> {

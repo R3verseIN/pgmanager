@@ -2,6 +2,7 @@ import { ArrowRight, Database, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import CreateDrawer from "../components/CreateDrawer";
+import EmptyState from "../components/EmptyState";
 import ErrorState from "../components/ErrorState";
 import PageHeader from "../components/PageHeader";
 import { SkeletonStats } from "../components/Skeleton";
@@ -54,7 +55,6 @@ export default function Overview() {
     <>
       <PageHeader
         title="Overview"
-        description="PostgreSQL databases and the logins applications use to reach them through PgBouncer."
         actions={
           <>
             <button
@@ -174,50 +174,14 @@ export default function Overview() {
       )}
 
       {isEmpty && (
-        <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.015] px-6 py-12">
-          <ol className="mx-auto flex max-w-md flex-col gap-5">
-            <li className="flex items-start gap-3.5">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-accent/15 text-[13px] font-semibold text-accent">
-                1
-              </span>
-              <div>
-                <p className="text-[14px] font-medium text-zinc-100">
-                  Create a database
-                </p>
-                <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-400">
-                  An application connects to one database. Create it first.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => drawer.open("database")}
-                  className="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-accent transition hover:brightness-125 focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  New database
-                </button>
-              </div>
-            </li>
-            <li className="flex items-start gap-3.5">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-accent/15 text-[13px] font-semibold text-accent">
-                2
-              </span>
-              <div>
-                <p className="text-[14px] font-medium text-zinc-100">Create a user</p>
-                <p className="mt-0.5 text-[13px] leading-relaxed text-zinc-400">
-                  Give the application a username and password for that database.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => drawer.open("user")}
-                  className="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-accent transition hover:brightness-125 focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  New user
-                </button>
-              </div>
-            </li>
-          </ol>
-        </div>
+        <EmptyState
+          icon={Database}
+          title="No databases yet"
+          actionLabel="New database"
+          onAction={() => drawer.open("database")}
+          secondaryActionLabel="New user"
+          onSecondaryAction={() => drawer.open("user")}
+        />
       )}
 
       <CreateDrawer

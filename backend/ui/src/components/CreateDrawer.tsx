@@ -29,11 +29,6 @@ export default function CreateDrawer({
   return (
     <Drawer
       title={isDatabase ? "New database" : "New user"}
-      description={
-        isDatabase
-          ? "Create an empty PostgreSQL database."
-          : "Create a login that connects to one database through PgBouncer."
-      }
       busy={busy}
       onClose={onClose}
     >

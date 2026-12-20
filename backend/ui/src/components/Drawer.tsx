@@ -5,19 +5,12 @@ import Overlay from "./Overlay";
 
 interface DrawerProps {
   title: string;
-  description: string;
   busy: boolean;
   onClose: () => void;
   children: ReactNode;
 }
 
-export default function Drawer({
-  title,
-  description,
-  busy,
-  onClose,
-  children,
-}: DrawerProps) {
+export default function Drawer({ title, busy, onClose, children }: DrawerProps) {
   const close = () => {
     if (!busy) onClose();
   };
@@ -26,22 +19,16 @@ export default function Drawer({
     <Overlay
       onClose={close}
       labelledBy="drawer-title"
-      describedBy="drawer-description"
       wrapperClassName="flex justify-end"
       panelClassName="anim-drawer-in flex h-full w-full max-w-[440px] flex-col border-l border-white/10 bg-panel shadow-[-24px_0_64px_rgba(0,0,0,0.5)]"
     >
       <div className="flex items-start justify-between gap-4 border-b border-white/[0.06] px-6 py-5">
-        <div className="min-w-0">
-          <h2
-            id="drawer-title"
-            className="text-[16px] font-semibold tracking-tight text-zinc-50"
-          >
-            {title}
-          </h2>
-          <p id="drawer-description" className="mt-1 text-[13px] text-zinc-400">
-            {description}
-          </p>
-        </div>
+        <h2
+          id="drawer-title"
+          className="text-[16px] font-semibold tracking-tight text-zinc-50"
+        >
+          {title}
+        </h2>
         <button
           type="button"
           aria-label="Close"

@@ -14,10 +14,10 @@
 
 - **Create a database** and **create a user** (username + password + database).
 - **Delete** either one.
-- Everything accessible from the panel is protected by one Basic-auth account.
+- Everything accessible from the panel is protected by one account with a login page and a server-side session.
 - Applications connect through **PgBouncer only**. The raw PostgreSQL port is never published to the host.
 
-There are no roles, no sessions, no multi-user accounts, no SQL console, no data browser, no backups, no settings screens. Just the two operations you need.
+There are no roles, no multi-user accounts, no SQL console, no data browser, no backups, no settings screens. Just the two operations you need.
 
 ## Quick start
 
@@ -27,7 +27,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open **http://localhost:8080** and enter the `username` / `password` from `.env`.
+Open **http://localhost:8080** and log in with the `username` / `password` from `.env`. Sessions last 12 hours or until you log out; restarting the app ends all sessions.
 
 ## Configuration
 
@@ -44,7 +44,7 @@ Internal PostgreSQL and PgBouncer passwords are generated on first boot, stored 
 
 | Port | Service | Purpose |
 |------|---------|---------|
-| `8080` | app | Panel UI and API (Basic auth) |
+| `8080` | app | Panel UI and API (login required) |
 | `5432` | pgbouncer | Application connections (PostgreSQL protocol) |
 
 The database container has **no published port**.
@@ -71,6 +71,9 @@ The app writes `pg_hba.conf` into a shared volume and sends `RELOAD` to PgBounce
 
 | Method | Path | Body | Description |
 |--------|------|------|-------------|
+| POST | `/api/auth/login` | `{"username", "password"}` | Log in; sets the session cookie |
+| POST | `/api/auth/logout` | — | Log out; invalidates the session |
+| GET | `/api/auth/session` | — | `200` if logged in, else `401` |
 | GET | `/api/databases` | — | List databases |
 | POST | `/api/databases` | `{"name": "..."}` | Create database |
 | DELETE | `/api/databases/{name}` | — | Delete database |
@@ -78,7 +81,7 @@ The app writes `pg_hba.conf` into a shared volume and sends `RELOAD` to PgBounce
 | POST | `/api/users` | `{"username", "password", "database"}` | Create user |
 | DELETE | `/api/users/{username}` | — | Delete user |
 
-All `/api/*` routes require Basic auth. `GET /health` is public.
+All `/api/*` routes except `/api/auth/login` require the `pgmanager_session` cookie set by login. Scripts log in first, e.g. `curl -c cookies.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"…"}' http://localhost:8080/api/auth/login`, then pass `-b cookies.txt`. `GET /health` is public.
 
 ## Development
 
