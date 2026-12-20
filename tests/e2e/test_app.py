@@ -84,3 +84,49 @@ def test_user_connects_through_pgbouncer(api: APIClient):
     finally:
         assert api.delete(f"/api/users/{username}").status_code == 200
         assert api.delete(f"/api/databases/{database}").status_code == 200
+
+
+def test_http_routes_through_haproxy(anonymous):
+    response = anonymous.get("http://haproxy:8081/health")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+
+
+def test_user_connects_through_haproxy(api: APIClient):
+    database = unique("db")
+    username = unique("usr")
+    password = "secret123"
+
+    assert api.post("/api/databases", {"name": database}).status_code == 201
+    try:
+        response = api.post(
+            "/api/users",
+            {"username": username, "password": password, "database": database},
+        )
+        assert response.status_code == 201, response.text
+
+        deadline = time.monotonic() + 20
+        last_error: BaseException | None = None
+        while time.monotonic() < deadline:
+            try:
+                connection = psycopg2.connect(
+                    host="haproxy",
+                    port=8081,
+                    dbname=database,
+                    user=username,
+                    password=password,
+                    connect_timeout=3,
+                )
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+                    assert cursor.fetchone() == (1,)
+                connection.close()
+                break
+            except psycopg2.Error as exc:
+                last_error = exc
+                time.sleep(1)
+        else:
+            pytest.fail(f"HAProxy never routed Postgres traffic: {last_error}")
+    finally:
+        assert api.delete(f"/api/users/{username}").status_code == 200
+        assert api.delete(f"/api/databases/{database}").status_code == 200

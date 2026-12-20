@@ -21,8 +21,6 @@ services:
   app:
     build:
       context: .
-    ports:
-      - "8080:8080"
     env_file: .env
     environment:
       PGHOST: db
@@ -42,14 +40,24 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.pgbouncer
-    ports:
-      - "5432:6432"
     volumes:
       - pgdata:/var/lib/postgresql/data:ro
       - pgbouncer_shared:/etc/pgbouncer/shared
     depends_on:
       db:
         condition: service_healthy
+
+  haproxy:
+    build:
+      context: .
+      dockerfile: Dockerfile.haproxy
+    ports:
+      - "8081:8081"
+    depends_on:
+      app:
+        condition: service_started
+      pgbouncer:
+        condition: service_started
 
 networks:
   default:

@@ -1,19 +1,16 @@
 # Architecture
 
-pgmanager is three containers: PostgreSQL 17, a small Python/FastAPI app, and PgBouncer.
+pgmanager is four containers: HAProxy, a small Python/FastAPI app, PostgreSQL 17, and PgBouncer.
 
 ## Network model
 
 ```
-Browser ──session cookie──▶ app :8080
-                          │ private network only
-                          ▼
-                        db :5432   (no published port)
-                          ▲
-Application ──:5432──▶ pgbouncer :6432 ──auth_query──▶ db
+Browser ──HTTP──────┐
+                    ├─ HAProxy :8081 ──HTTP─────▶ app :8080  (SPA + API)
+App client ──PG─────┘                └─PG bytes──▶ pgbouncer :6432 ──▶ db :5432
 ```
 
-The raw PostgreSQL port is never published to the host. External applications can only reach the database through PgBouncer.
+Only HAProxy's port 8081 is published. HAProxy inspects the first bytes of each connection: HTTP requests go to the app, PostgreSQL startup messages go to PgBouncer. The raw PostgreSQL port is never published to the host.
 
 The app connects to `db:5432` directly over the private Docker network. This is required because `CREATE DATABASE` and `CREATE ROLE` cannot be executed through a transaction-pooled PgBouncer session. This connection is internal and does not expose the database.
 
