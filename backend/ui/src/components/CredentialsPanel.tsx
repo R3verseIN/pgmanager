@@ -3,7 +3,10 @@ import { CheckCircle2, Copy, TriangleAlert } from "lucide-react";
 import { messageOf } from "../api";
 import type { AccountCredentials } from "../lib/account";
 import { copyText } from "../lib/clipboard";
-import { buildConnectionString } from "../lib/connection";
+import {
+  buildConnectionString,
+  connectionEndpoints,
+} from "../lib/connection";
 import { btnPrimary, btnSecondary, cardClass } from "../lib/ui";
 import { useToast } from "./Toast";
 
@@ -17,7 +20,7 @@ export default function CredentialsPanel({
   onDone,
 }: CredentialsPanelProps) {
   const toast = useToast();
-  const connectionString = buildConnectionString(credentials);
+  const endpoints = connectionEndpoints();
 
   async function copy(value: string, label: string) {
     try {
@@ -73,23 +76,40 @@ export default function CredentialsPanel({
         ))}
       </div>
 
-      <div className="mt-4">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <label className="text-[15px] font-medium text-zinc-300">
-            Connection string
-          </label>
-          <button
-            type="button"
-            className={btnSecondary}
-            onClick={() => void copy(connectionString, "Connection string")}
-          >
-            <Copy size={14} aria-hidden="true" />
-            Copy
-          </button>
+      <div className="mt-5">
+        <p className="mb-2 text-[15px] font-medium text-zinc-300">
+          Connection strings
+        </p>
+        <p className="mb-3 text-[13px] leading-relaxed text-zinc-500">
+          One for each enabled access path. Use whichever reaches you.
+        </p>
+        <div className="space-y-3">
+          {endpoints.map((endpoint) => {
+            const value = buildConnectionString(credentials, endpoint);
+            return (
+              <div key={endpoint.label}>
+                <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <span className="text-[13px] font-medium text-zinc-400">
+                    {endpoint.label}
+                  </span>
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    onClick={() =>
+                      void copy(value, `${endpoint.label} connection string`)
+                    }
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                    Copy
+                  </button>
+                </div>
+                <code className="block rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-mono text-[14px] leading-relaxed break-all text-zinc-200">
+                  {value}
+                </code>
+              </div>
+            );
+          })}
         </div>
-        <code className="block rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-mono text-[14px] leading-relaxed break-all text-zinc-200">
-          {connectionString}
-        </code>
       </div>
 
       <div className="mt-5 flex items-start gap-2.5 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3.5 py-3 text-[14px] leading-relaxed text-amber-200">
