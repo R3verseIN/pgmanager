@@ -1,21 +1,18 @@
 .PHONY: build up down test test-e2e logs clean validate
 
-# .env + strict gate + compose must run in the same shell so exports reach compose.
-define CHECK
-set -a; . ./.env; set +a; . ./scripts/validate-env.sh &&
-endef
-
+# .env is the single source of truth: Compose reads COMPOSE_PROFILES and
+# NETWORK_EXTERNAL directly from it. validate only checks values.
 validate:
 	@set -a; . ./.env; set +a; . ./scripts/validate-env.sh
 
-build:
-	$(CHECK) docker compose build
+build: validate
+	docker compose build
 
-up:
-	$(CHECK) docker compose up -d --build
+up: validate
+	docker compose up -d --build
 
-down:
-	$(CHECK) docker compose down
+down: validate
+	docker compose down
 
 test:
 	uv run pytest tests --ignore=tests/e2e

@@ -58,7 +58,7 @@ export function connectionEndpoints(): ConnectionEndpoint[] {
 
   if (config.enable_cloudflared) {
     if (!config.cloudflared_host) {
-      throw new Error("ENABLE_CLOUDFLARED is on but no PGMANAGER_HOST was configured");
+      throw new Error("cloudflared profile is active but PGMANAGER_HOST is not configured");
     }
     const { host, port } = parseHost(config.cloudflared_host);
     endpoints.push({

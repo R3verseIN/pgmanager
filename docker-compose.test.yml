@@ -27,9 +27,8 @@ services:
       PGUSER: pgmanager
       PGDATABASE: pgmanager
       PGMANAGER_HOST: ""
-      ENABLE_LAN: "true"
-      ENABLE_CLOUDFLARED: "false"
-      ENABLE_NETWORK: "true"
+      COMPOSE_PROFILES: "lan"
+      NETWORK_EXTERNAL: "true"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbouncer_shared:/etc/pgbouncer/shared

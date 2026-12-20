@@ -16,11 +16,11 @@ The app connects to `db:5432` directly over the private Docker network. This is 
 
 ## Access paths (independent switches in `.env`)
 
-- **LAN** (`ENABLE_LAN`) — publish HAProxy on 8081.
-- **Cloudflare Tunnel** (`ENABLE_CLOUDFLARED`) — one tunnel, two hostnames: `panel.example.com` → HTTP `https://app:8080`, `db.example.com` → TCP `tcp://pgbouncer:6432`. Clients use `cloudflared access tcp` and use `PGMANAGER_HOST` in copied connection strings. No Cloudflare Access policy; the tunnel token is server-only.
-- **Docker network** (`ENABLE_NETWORK`) — external network `pgmanager` that other same-server projects can join to reach `pgbouncer:6432`.
+- **LAN** (`lan` in `COMPOSE_PROFILES`) — publish HAProxy on 8081.
+- **Cloudflare Tunnel** (`cloudflared` in `COMPOSE_PROFILES`) — one tunnel, two hostnames: `panel.example.com` → HTTP `https://app:8080`, `db.example.com` → TCP `tcp://pgbouncer:6432`. Clients use `cloudflared access tcp` and use `PGMANAGER_HOST` in copied connection strings. No Cloudflare Access policy; the tunnel token is server-only.
+- **Docker network** (`NETWORK_EXTERNAL=true`) — external network `pgmanager` that other same-server projects can join to reach `pgbouncer:6432`.
 
-Startup is gated by `scripts/validate-env.sh`, run by `make up`/`down`: every value is required, switches must be exactly `true`/`false`, and cloudflared mode requires both token and host. No defaults, no inference.
+`.env` is the single source of truth: Compose reads `COMPOSE_PROFILES` and `NETWORK_EXTERNAL` directly from it. `scripts/validate-env.sh` (run by `make up`/`down`) only checks values — profiles must be `lan` and/or `cloudflared`, `NETWORK_EXTERNAL` must be exactly `true`/`false`, and the cloudflared profile requires both token and host. No defaults, no inference.
 
 ## Authentication
 

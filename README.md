@@ -26,7 +26,7 @@ There are no roles, no SQL console, no data browser, no backups, and no settings
 ```bash
 cp .env.example .env
 # edit .env: set username and password
-docker network create pgmanager   # needed only when ENABLE_NETWORK=true
+docker network create pgmanager   # needed only when NETWORK_EXTERNAL=true
 make up
 ```
 
@@ -40,22 +40,26 @@ Open **https://localhost:8081** and log in with the `username` / `password` from
 username=admin
 password=change-me
 
-ENABLE_LAN=true          # true | false — publish HAProxy on :8081
-ENABLE_CLOUDFLARED=false # true | false — run the cloudflared tunnel
-ENABLE_NETWORK=true      # true | false — external "pgmanager" network others can join
+# Optional Compose services — Compose reads this directly from .env.
+# Combine any of: lan, cloudflared. Empty = neither.
+COMPOSE_PROFILES=lan
 
-# Required only when ENABLE_CLOUDFLARED=true:
+# Network: true = external "pgmanager" network others can join;
+#          false = private network scoped to this stack.
+NETWORK_EXTERNAL=true
+
+# Required only when COMPOSE_PROFILES includes cloudflared:
 TUNNEL_TOKEN=             # server-side only; clients never get it
 PGMANAGER_HOST=           # host:port written into connection strings
 ```
 
-Use `make up` / `make down` — they validate `.env` before starting. When `ENABLE_NETWORK=true`, create the network once with `docker network create pgmanager`. When `false`, Compose creates a private network scoped to this stack.
+`.env` is the single source of truth — a raw `docker compose --env-file .env up -d` works directly; `make up` just validates first. When `NETWORK_EXTERNAL=true`, create the network once with `docker network create pgmanager`. When `false`, Compose creates a private network scoped to this stack.
 
 ### Ports
 
 | Port | Service | Purpose |
 |------|---------|---------|
-| `8081` | haproxy | HTTPS panel + PostgreSQL (when `ENABLE_LAN=true`) |
+| `8081` | haproxy | HTTPS panel + PostgreSQL (when `lan` is in `COMPOSE_PROFILES`) |
 
 HAProxy inspects the first bytes of each connection: a TLS ClientHello goes to the app on internal `8080`, PostgreSQL packets go to PgBouncer on internal `6432`. The `db` container has no published port.
 
@@ -69,7 +73,7 @@ The panel shows a connection string for **every enabled access path**:
 
 ### Cloudflare Tunnel
 
-With `ENABLE_CLOUDFLARED=true`, create one tunnel with two public hostnames (no Cloudflare Access policy needed):
+With `cloudflared` in `COMPOSE_PROFILES`, create one tunnel with two public hostnames (no Cloudflare Access policy needed):
 
 | Hostname | Type | URL |
 |----------|------|-----|

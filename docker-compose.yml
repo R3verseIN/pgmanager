@@ -73,7 +73,7 @@ services:
 
 networks:
   default:
-    name: ${NETWORK_NAME:-pgmanager}
+    name: pgmanager
     external: ${NETWORK_EXTERNAL:-true}
 
 volumes:

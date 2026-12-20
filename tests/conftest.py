@@ -20,9 +20,8 @@ os.environ.setdefault("PGHOST", "db")
 os.environ.setdefault("PGPORT", "5432")
 os.environ.setdefault("PGUSER", "pgmanager")
 os.environ.setdefault("PGDATABASE", "pgmanager")
-os.environ.setdefault("ENABLE_LAN", "true")
-os.environ.setdefault("ENABLE_CLOUDFLARED", "false")
-os.environ.setdefault("ENABLE_NETWORK", "true")
+os.environ.setdefault("COMPOSE_PROFILES", "lan")
+os.environ.setdefault("NETWORK_EXTERNAL", "true")
 os.environ.setdefault("PGMANAGER_HOST", "")
 
 from backend.main import app  # noqa: E402
