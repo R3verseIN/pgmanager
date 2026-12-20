@@ -87,6 +87,49 @@ def test_user_connects_through_pgbouncer(api: APIClient):
         assert api.delete(f"/api/databases/{database}").status_code == 200
 
 
+def test_new_user_can_create_tables(api: APIClient):
+    database = unique("db")
+    username = unique("usr")
+    password = "secret123"
+
+    assert api.post("/api/databases", {"name": database}).status_code == 201
+    try:
+        response = api.post(
+            "/api/users",
+            {"username": username, "password": password, "database": database},
+        )
+        assert response.status_code == 201, response.text
+
+        deadline = time.monotonic() + 20
+        last_error: BaseException | None = None
+        while time.monotonic() < deadline:
+            try:
+                connection = psycopg2.connect(
+                    host="pgbouncer",
+                    port=6432,
+                    dbname=database,
+                    user=username,
+                    password=password,
+                    connect_timeout=3,
+                    sslmode="require",
+                )
+                with connection.cursor() as cursor:
+                    cursor.execute("CREATE TABLE migration_probe (id serial PRIMARY KEY)")
+                    cursor.execute("INSERT INTO migration_probe DEFAULT VALUES")
+                    cursor.execute("SELECT count(*) FROM migration_probe")
+                    assert cursor.fetchone() == (1,)
+                connection.close()
+                break
+            except psycopg2.Error as exc:
+                last_error = exc
+                time.sleep(1)
+        else:
+            pytest.fail(f"Created user cannot create tables: {last_error}")
+    finally:
+        assert api.delete(f"/api/users/{username}").status_code == 200
+        assert api.delete(f"/api/databases/{database}").status_code == 200
+
+
 def test_https_routes_through_haproxy(anonymous):
     response = anonymous.get("https://haproxy:8081/health")
     assert response.status_code == 200

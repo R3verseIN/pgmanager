@@ -234,7 +234,10 @@ def create_user(req: UserRequest) -> dict[str, str]:
             sql.Identifier(database), role
         )
     )
-    db.run(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role), dbname=database)
+    db.run(
+        sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(role),
+        dbname=database,
+    )
     db.run(
         sql.SQL(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
