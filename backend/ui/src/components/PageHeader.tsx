@@ -1,45 +1,29 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 
-export interface Crumb {
-  label: string;
-  to?: string;
+interface PageHeaderProps {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
 }
 
 export default function PageHeader({
   title,
   description,
-  crumbs,
   actions,
-}: {
-  title: string;
-  description?: string;
-  crumbs?: Crumb[];
-  actions?: ReactNode;
-}) {
+}: PageHeaderProps) {
   return (
-    <header className="page-header">
-      <div>
-        {crumbs && crumbs.length > 0 && (
-          <nav className="breadcrumb" aria-label="Breadcrumb">
-            {crumbs.map((crumb, index) => (
-              <span key={crumb.label}>
-                {crumb.to ? (
-                  <Link to={crumb.to}>{crumb.label}</Link>
-                ) : (
-                  <span aria-current="page">{crumb.label}</span>
-                )}
-                {index < crumbs.length - 1 && (
-                  <span aria-hidden="true"> /</span>
-                )}
-              </span>
-            ))}
-          </nav>
+    <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-zinc-50">
+          {title}
+        </h1>
+        {description !== undefined && (
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-zinc-400">
+            {description}
+          </p>
         )}
-        <h1 className="page-title">{title}</h1>
-        {description && <p className="page-desc">{description}</p>}
       </div>
-      {actions && <div>{actions}</div>}
+      {actions !== undefined && <div className="flex shrink-0 gap-2">{actions}</div>}
     </header>
   );
 }

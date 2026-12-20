@@ -1,69 +1,107 @@
-import { useEffect, useRef } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
+
+import Overlay from "./Overlay";
+import { btnDangerSolid, btnSecondary, inputClass } from "../lib/ui";
+
+interface ConfirmDialogProps {
+  title: string;
+  description: ReactNode;
+  confirmLabel: string;
+  busy: boolean;
+  requireText?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
 
 export default function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  busy,
+  requireText,
   onConfirm,
   onCancel,
-  busy,
-}: {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  busy?: boolean;
-}) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
+}: ConfirmDialogProps) {
+  const [typed, setTyped] = useState("");
+  const titleId = useId();
+  const descriptionId = useId();
+  const inputId = useId();
 
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, []);
+  const close = () => {
+    if (!busy) onCancel();
+  };
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onCancel();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
+  const canConfirm = !busy && (requireText === undefined || typed === requireText);
 
   return (
-    <div className="overlay">
-      <div
-        className="dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        aria-describedby="confirm-description"
-      >
-        <h2 className="dialog-title" id="confirm-title">
-          {title}
-        </h2>
-        <p className="dialog-desc" id="confirm-description">
-          {description}
-        </p>
-        <div className="dialog-actions">
-          <button
-            ref={cancelRef}
-            type="button"
-            className="btn btn-secondary"
-            onClick={onCancel}
-            disabled={busy}
+    <Overlay
+      onClose={close}
+      labelledBy={titleId}
+      describedBy={descriptionId}
+      wrapperClassName="grid place-items-center overflow-y-auto p-4"
+      panelClassName="anim-dialog-in w-full max-w-[440px] rounded-xl border border-white/10 bg-panel p-6 shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+    >
+      <div className="flex items-start gap-3.5">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-400/10 text-red-400">
+          <TriangleAlert size={17} aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2
+            id={titleId}
+            className="text-[15px] font-semibold tracking-tight text-zinc-50"
           >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger-solid"
-            onClick={onConfirm}
-            disabled={busy}
-          >
-            {confirmLabel}
-          </button>
+            {title}
+          </h2>
+          <div id={descriptionId} className="mt-1.5 text-[13px] leading-relaxed text-zinc-400">
+            {description}
+          </div>
         </div>
       </div>
-    </div>
+
+      {requireText !== undefined && (
+        <div className="mt-5">
+          <label htmlFor={inputId} className="text-[13px] text-zinc-300">
+            Type{" "}
+            <code className="font-mono text-[13px] text-zinc-100">{requireText}</code>{" "}
+            to confirm
+          </label>
+          <input
+            id={inputId}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            className={`${inputClass} mt-2 font-mono`}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && canConfirm) {
+                event.preventDefault();
+                onConfirm();
+              }
+            }}
+          />
+        </div>
+      )}
+
+      <div className="mt-6 flex justify-end gap-2">
+        <button
+          type="button"
+          className={btnSecondary}
+          onClick={close}
+          disabled={busy}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={btnDangerSolid}
+          onClick={onConfirm}
+          disabled={!canConfirm}
+        >
+          {busy ? "Working…" : confirmLabel}
+        </button>
+      </div>
+    </Overlay>
   );
 }

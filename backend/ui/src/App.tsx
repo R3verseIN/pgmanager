@@ -1,22 +1,25 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import Shell from "./components/Shell";
-import CreateDatabase from "./pages/CreateDatabase";
-import CreateUser from "./pages/CreateUser";
+import { ToastProvider } from "./components/Toast";
+import { DataProvider } from "./lib/data";
 import Databases from "./pages/Databases";
-import Users from "./pages/Users";
+import Overview from "./pages/Overview";
+import UsersPage from "./pages/Users";
 
 export default function App() {
   return (
-    <Shell>
-      <Routes>
-        <Route path="/" element={<Navigate to="/databases" replace />} />
-        <Route path="/databases" element={<Databases />} />
-        <Route path="/databases/new" element={<CreateDatabase />} />
-        <Route path="/users" element={<Users />} />
-        <Route path="/users/new" element={<CreateUser />} />
-        <Route path="*" element={<Navigate to="/databases" replace />} />
-      </Routes>
-    </Shell>
+    <ToastProvider>
+      <DataProvider>
+        <Shell>
+          <Routes>
+            <Route path="/" element={<Overview />} />
+            <Route path="/databases" element={<Databases />} />
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Shell>
+      </DataProvider>
+    </ToastProvider>
   );
 }
