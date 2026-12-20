@@ -72,6 +72,17 @@ export function getSession(): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/api/auth/session");
 }
 
+export interface AppConfig {
+  enable_lan: boolean;
+  enable_cloudflared: boolean;
+  enable_network: boolean;
+  cloudflared_host: string | null;
+}
+
+export function getConfig(): Promise<AppConfig> {
+  return request<AppConfig>("/api/config");
+}
+
 export function listDatabases(): Promise<Database[]> {
   return request<Database[]>("/api/databases");
 }

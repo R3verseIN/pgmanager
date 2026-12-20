@@ -16,4 +16,4 @@ RUN uv sync --frozen --no-dev
 COPY --from=frontend /build/dist ./backend/static
 
 EXPOSE 8080
-CMD ["uv", "run", "--no-dev", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uv", "run", "--no-dev", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8080", "--ssl-certfile", "/var/lib/postgresql/data/pgmanager.crt", "--ssl-keyfile", "/var/lib/postgresql/data/pgmanager.key"]

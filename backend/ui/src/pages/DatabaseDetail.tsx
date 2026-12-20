@@ -19,7 +19,11 @@ import ResetPasswordDrawer from "../components/ResetPasswordDrawer";
 import { SkeletonRows } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { copyText } from "../lib/clipboard";
-import { connectionEndpoint, buildConnectionTemplate } from "../lib/connection";
+import {
+  connectionEndpoints,
+  buildConnectionTemplate,
+  type ConnectionEndpoint,
+} from "../lib/connection";
 import { useData } from "../lib/data";
 import { accountCountLabel } from "../lib/text";
 import { btnGhost, btnPrimary, cardClass, btnDangerOutline } from "../lib/ui";
@@ -44,8 +48,7 @@ export default function DatabaseDetail() {
   );
 
   const exists = databases?.some((database) => database.name === name) ?? false;
-  const endpoint = connectionEndpoint();
-  const connectionTemplate = buildConnectionTemplate(name);
+  const endpoints = connectionEndpoints();
 
   async function copy(value: string, label: string) {
     try {
@@ -144,44 +147,46 @@ export default function DatabaseDetail() {
             <Settings2 size={15} aria-hidden="true" />
             Connection
           </h2>
-          <button
-            type="button"
-            className={btnGhost}
-            onClick={() => void copy(connectionTemplate, "Connection template")}
-          >
-            <Copy size={14} aria-hidden="true" />
-            <span className="hidden sm:inline">Copy template</span>
-          </button>
         </div>
         <div className="divide-y divide-white/[0.06]">
-          <div className="flex items-center gap-3 px-6 py-3">
-            <span className="w-28 shrink-0 text-[14px] text-zinc-500">Host</span>
-            <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
-              {endpoint.host}
-            </code>
-            <button
-              type="button"
-              className="text-zinc-500 transition hover:text-zinc-100"
-              aria-label="Copy host"
-              onClick={() => void copy(endpoint.host, "Host")}
-            >
-              <Copy size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="flex items-center gap-3 px-6 py-3">
-            <span className="w-28 shrink-0 text-[14px] text-zinc-500">Port</span>
-            <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
-              {endpoint.port}
-            </code>
-            <button
-              type="button"
-              className="text-zinc-500 transition hover:text-zinc-100"
-              aria-label="Copy port"
-              onClick={() => void copy(endpoint.port, "Port")}
-            >
-              <Copy size={14} aria-hidden="true" />
-            </button>
-          </div>
+          {endpoints.map((endpoint: ConnectionEndpoint) => (
+            <div key={endpoint.label} className="px-6 py-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="text-[14px] font-medium text-zinc-300">
+                  {endpoint.label}
+                </span>
+                <button
+                  type="button"
+                  className={btnGhost}
+                  onClick={() =>
+                    void copy(
+                      buildConnectionTemplate(name, endpoint),
+                      `${endpoint.label} template`
+                    )
+                  }
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  <span className="hidden sm:inline">Copy template</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[14px] text-zinc-200">
+                <span className="break-all">{endpoint.authority}</span>
+                <button
+                  type="button"
+                  className="shrink-0 text-zinc-500 transition hover:text-zinc-100"
+                  aria-label={`Copy ${endpoint.label} host and port`}
+                  onClick={() => void copy(endpoint.authority, "Host and port")}
+                >
+                  <Copy size={13} aria-hidden="true" />
+                </button>
+              </div>
+              {endpoint.note && (
+                <p className="mt-1 text-[13px] leading-relaxed text-zinc-500">
+                  {endpoint.note}
+                </p>
+              )}
+            </div>
+          ))}
           <div className="flex items-center gap-3 px-6 py-3">
             <span className="w-28 shrink-0 text-[14px] text-zinc-500">Database</span>
             <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
@@ -198,8 +203,8 @@ export default function DatabaseDetail() {
           </div>
         </div>
         <p className="border-t border-white/[0.06] px-6 py-3 text-[14px] leading-relaxed text-zinc-500">
-          Use the same host and port as this page. Passwords are not stored, so
-          copy the full connection string when you create or reset an account.
+          A connection string is shown for every enabled access path. Passwords
+          are not stored — copy the full string when you create or reset an account.
         </p>
       </section>
 

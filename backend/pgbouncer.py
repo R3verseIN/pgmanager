@@ -32,6 +32,7 @@ def reload() -> None:
                 dbname="pgbouncer",
                 user="pgbouncer_auth",
                 connect_timeout=3,
+                sslmode="require",
             )
             break
         except psycopg2.Error:

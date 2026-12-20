@@ -27,6 +27,17 @@ PGHOST = required("PGHOST")
 PGPORT = int(required("PGPORT"))
 PGUSER = required("PGUSER")
 PGDATABASE = required("PGDATABASE")
+
+# Public host:port for the cloudflared connection string. Strictly required by
+# the env gate when cloudflared is enabled.
+PGMANAGER_HOST = os.getenv("PGMANAGER_HOST", "")
+
+# Which access paths are enabled. The UI shows a connection string for every
+# enabled path so users can pick the one that reaches them.
+ENABLE_LAN = required("ENABLE_LAN") == "true"
+ENABLE_CLOUDFLARED = required("ENABLE_CLOUDFLARED") == "true"
+ENABLE_NETWORK = required("ENABLE_NETWORK") == "true"
+
 DATA_DIR = Path("/var/lib/postgresql/data")
 SECRET_PATH = DATA_DIR / "pgmanager-password"
 

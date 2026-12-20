@@ -1,7 +1,8 @@
 FROM postgres:17-alpine
 
-RUN apk add --no-cache python3
+RUN apk add --no-cache python3 openssl
 COPY --chmod=755 scripts/pgmanager-init.py /usr/local/bin/pgmanager-init.py
+COPY --chmod=755 scripts/ensure-cert.py /usr/local/bin/ensure-cert.py
 COPY --chmod=755 scripts/pg-entrypoint.sh /usr/local/bin/pg-entrypoint.sh
 COPY --chmod=755 init/ /docker-entrypoint-initdb.d/
 COPY scripts/ /scripts/

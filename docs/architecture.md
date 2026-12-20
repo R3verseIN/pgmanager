@@ -1,59 +1,49 @@
 # Architecture
 
-pgmanager is four containers: HAProxy, a small Python/FastAPI app, PostgreSQL 17, and PgBouncer.
+pgmanager is four containers: PostgreSQL 17, a Python/FastAPI app, PgBouncer, and an optional HAProxy + cloudflared pair.
 
 ## Network model
 
 ```
-Browser ──HTTP──────┐
-                    ├─ HAProxy :8081 ──HTTP─────▶ app :8080  (SPA + API)
-App client ──PG─────┘                └─PG bytes──▶ PgBouncer :6432 ──▶ db :5432
+Browser ──TLS───────┐
+                    ├─ HAProxy :8081 ──TLS──────▶ app :8080  (HTTPS, SPA + API)
+App client ──PG─────┘              └─PG────────▶ pgbouncer :6432 ──▶ db :5432
 ```
 
-Only HAProxy's port 8081 is published. HAProxy inspects the first bytes of each connection: HTTP requests go to the app, PostgreSQL Startup/SSLRequest messages go to PgBouncer. The raw PostgreSQL port is never published to the host.
+Only HAProxy's port 8081 is optionally published. HAProxy inspects the first bytes of each connection: a TLS ClientHello goes to the app, PostgreSQL packets go to PgBouncer. The raw PostgreSQL port is never published.
 
-Because both protocols share one port, the UI derives connection strings from the URL in the browser's address bar: host and port come from `window.location`, and the scheme is `postgresql://` with `sslmode=disable`. A user who opens the panel at `http://host:8081` gets a connection string pointing at `host:8081`.
+The app connects to `db:5432` directly over the private Docker network. This is required because `CREATE DATABASE` and `CREATE ROLE` cannot be executed through a transaction-pooled PgBouncer session.
 
-The app connects to `db:5432` directly over the private Docker network. This is required because `CREATE DATABASE` and `CREATE ROLE` cannot be executed through a transaction-pooled PgBouncer session. This connection is internal and does not expose the database.
+## Access paths (independent switches in `.env`)
+
+- **LAN** (`ENABLE_LAN`) — publish HAProxy on 8081.
+- **Cloudflare Tunnel** (`ENABLE_CLOUDFLARED`) — one tunnel, two hostnames: `panel.example.com` → HTTP `https://app:8080`, `db.example.com` → TCP `tcp://pgbouncer:6432`. Clients use `cloudflared access tcp` and use `PGMANAGER_HOST` in copied connection strings. No Cloudflare Access policy; the tunnel token is server-only.
+- **Docker network** (`ENABLE_NETWORK`) — external network `pgmanager` that other same-server projects can join to reach `pgbouncer:6432`.
+
+Startup is gated by `scripts/validate-env.sh`, run by `make up`/`down`: every value is required, switches must be exactly `true`/`false`, and cloudflared mode requires both token and host. No defaults, no inference.
 
 ## Authentication
 
-The panel has one account. `.env` holds only `username` and `password`. `POST /api/auth/login` checks them and issues a server-side session (in-memory token, 12-hour expiry, `HttpOnly; SameSite=Strict` cookie); every `/api/*` route except login requires it, and logout deletes the token server-side. There are no roles or user tables in the panel. Restarting the app ends all sessions.
+The panel has one account. `.env` holds `username` and `password`. `POST /api/auth/login` checks them and issues a server-side session (in-memory token, 12-hour expiry, `HttpOnly; SameSite=Strict` cookie); every `/api/*` route except login and the public config endpoint requires it. There are no roles. Restarting the app ends all sessions.
 
-PostgreSQL's superuser password and PgBouncer's auth-user password are generated on first boot and written to the data volume. Nothing about them lives in `.env`.
+PostgreSQL's superuser password and PgBouncer's auth-user password are generated on first boot and written to the data volume.
 
-## Account and database creation
+## TLS
 
-Creating an account:
+A self-signed certificate is generated into the data volume on first boot (via `init/00-init.sh`) and regenerated on later starts only if missing or expired (`scripts/ensure-cert.py`, called from `pg-entrypoint.sh`). It uses openssl only — no database dependency. SANs: localhost, pgmanager, pgbouncer, haproxy, app, 127.0.0.1, host IP. Valid 10 years; no renewal job.
 
-1. Validates the name and checks that the target database exists.
-2. Creates a login role with the given password.
-3. Grants `CONNECT` on the database and `USAGE` on `public`.
-4. Grants read/write on existing and future tables in `public`.
-5. Records the account → database assignment in `managed_users` inside the internal `pgmanager` database.
-6. Regenerates PgBouncer's HBA rules.
+- Uvicorn serves the app over HTTPS with the cert.
+- PgBouncer requires client TLS (`client_tls_sslmode = require`) with the same cert. `sslmode=require` does not verify self-signed certs, so clients connect without warnings.
+- HAProxy is a TCP passthrough; it does not terminate TLS.
 
-Resetting an account password runs `ALTER ROLE ... PASSWORD ...`. PgBouncer reads the live password hash through `auth_query`, so new connections require the new password immediately. Existing connections are not terminated. Passwords are never stored by the app; the UI shows the full connection string only once, right after creation or reset.
+## User and database creation
 
-Deleting an account drops owned objects in its database, then drops the role and its assignment, then regenerates HBA rules.
-
-Deleting a database first finds its assigned accounts, terminates connections, drops the database, then drops those roles and their `managed_users` rows, and finally regenerates HBA rules. System databases (`postgres`, `template0`, `template1`, `pgmanager`) are protected.
+Creating an account validates names, creates a login role, grants `CONNECT` on the database and `USAGE` on `public` plus read/write on existing and future tables, records the assignment in `managed_users`, and regenerates PgBouncer's HBA rules. Deleting a database terminates connections, drops it and its linked accounts, then regenerates HBA rules. System databases (`postgres`, `template0`, `template1`, `pgmanager`) are protected.
 
 ## PgBouncer
 
-`pgbouncer.ini` uses a wildcard database entry (`* = host=db port=5432`), so every database created in the panel is reachable without editing PgBouncer's database list.
-
-Authentication uses `auth_type = hba` and an `auth_query` calling `pgbouncer_get_user()`, which reads the live password hash from `pg_authid`. A deleted role therefore cannot authenticate anymore.
-
-The app writes `/etc/pgbouncer/shared/pg_hba.conf` with one rule per managed account:
-
-```
-host <database> <user> 0.0.0.0/0 scram-sha-256
-host <database> <user> ::0/0 scram-sha-256
-```
-
-followed by a catch-all `reject`. Access is allowed from any IP by design. The app then sends `RELOAD` to PgBouncer's admin console, so the new rules take effect immediately without restarting the process.
+`pgbouncer.ini` uses a wildcard database entry (`* = host=db port=5432`). Authentication is `auth_type = hba` with an `auth_query` calling `pgbouncer_get_user()`, which reads live password hashes from `pg_authid`. The app writes one allow-all rule per managed user and sends `RELOAD` over a TLS admin connection.
 
 ## Failures are loud
 
-There are no silent fallbacks. Required environment variables are required; a missing UI build, missing shared volume, missing rule to replace, or unreadable error response raises an error instead of quietly continuing with a default.
+Required environment variables are required; a missing UI build, missing shared volume, unreadable error response, or bad switch value raises an error instead of quietly continuing with a default.

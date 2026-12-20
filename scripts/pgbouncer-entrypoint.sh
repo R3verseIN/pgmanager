@@ -9,6 +9,20 @@ printf '"pgbouncer_auth" "%s"\n"pgmanager" "%s"\n' "$AUTH_PASS" "$PGMGR_PASS" \
 
 cp /etc/pgbouncer/pgbouncer.ini /etc/pgbouncer/shared/pgbouncer.ini
 
+# Require TLS from clients using the self-signed cert generated on first boot.
+CERT=/var/lib/postgresql/data/pgmanager.crt
+KEY=/var/lib/postgresql/data/pgmanager.key
+if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
+    echo "pgmanager-pgbouncer: TLS certificate not found in data volume" >&2
+    exit 1
+fi
+cat >> /etc/pgbouncer/shared/pgbouncer.ini <<EOF
+
+client_tls_sslmode = require
+client_tls_cert_file = $CERT
+client_tls_key_file = $KEY
+EOF
+
 pgbouncer /etc/pgbouncer/shared/pgbouncer.ini &
 PID=$!
 echo "pgmanager-pgbouncer: started (PID $PID)"

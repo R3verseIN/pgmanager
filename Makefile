@@ -1,13 +1,21 @@
-.PHONY: build up down test test-e2e logs clean
+.PHONY: build up down test test-e2e logs clean validate
+
+# .env + strict gate + compose must run in the same shell so exports reach compose.
+define CHECK
+set -a; . ./.env; set +a; . ./scripts/validate-env.sh &&
+endef
+
+validate:
+	@set -a; . ./.env; set +a; . ./scripts/validate-env.sh
 
 build:
-	docker compose build
+	$(CHECK) docker compose build
 
 up:
-	docker compose up -d --build
+	$(CHECK) docker compose up -d --build
 
 down:
-	docker compose down
+	$(CHECK) docker compose down
 
 test:
 	uv run pytest tests --ignore=tests/e2e

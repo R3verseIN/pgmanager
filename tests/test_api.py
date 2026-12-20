@@ -20,6 +20,16 @@ def test_health_is_public(client):
     assert response.json() == {"ok": True}
 
 
+def test_config_exposes_enabled_paths(client):
+    response = client.get("/api/config")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["enable_lan"] is True
+    assert body["enable_cloudflared"] is False
+    assert body["enable_network"] is True
+    assert body["cloudflared_host"] is None
+
+
 def test_auth_is_required(client):
     assert client.get("/api/databases").status_code == 401
     assert client.get("/api/auth/session").status_code == 401

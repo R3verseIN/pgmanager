@@ -12,6 +12,7 @@ PASSWORD = os.environ["PGMANAGER_PASSWORD"]
 class APIClient:
     def __init__(self, base_url: str, username: str, password: str):
         self.base_url = base_url.rstrip("/")
+        # REQUESTS_CA_BUNDLE points at the generated cert, so TLS is verified.
         self.session = requests.Session()
         response = self.session.post(
             self.base_url + "/api/auth/login",

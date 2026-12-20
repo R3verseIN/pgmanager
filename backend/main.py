@@ -277,6 +277,16 @@ def health() -> dict[str, bool]:
     return {"ok": True}
 
 
+@app.get("/api/config")
+def public_config() -> dict[str, object]:
+    return {
+        "enable_lan": config.ENABLE_LAN,
+        "enable_cloudflared": config.ENABLE_CLOUDFLARED,
+        "enable_network": config.ENABLE_NETWORK,
+        "cloudflared_host": config.PGMANAGER_HOST or None,
+    }
+
+
 app.mount(
     "/assets",
     StaticFiles(directory=config.STATIC_DIR / "assets"),

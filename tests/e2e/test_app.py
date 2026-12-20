@@ -70,6 +70,7 @@ def test_user_connects_through_pgbouncer(api: APIClient):
                     user=username,
                     password=password,
                     connect_timeout=3,
+                    sslmode="require",
                 )
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT 1")
@@ -86,8 +87,8 @@ def test_user_connects_through_pgbouncer(api: APIClient):
         assert api.delete(f"/api/databases/{database}").status_code == 200
 
 
-def test_http_routes_through_haproxy(anonymous):
-    response = anonymous.get("http://haproxy:8081/health")
+def test_https_routes_through_haproxy(anonymous):
+    response = anonymous.get("https://haproxy:8081/health")
     assert response.status_code == 200
     assert response.json() == {"ok": True}
 
@@ -116,6 +117,7 @@ def test_reset_password_requires_new_credentials(api: APIClient):
                     user=username,
                     password=old_password,
                     connect_timeout=3,
+                    sslmode="require",
                 )
                 connection.close()
                 break
@@ -139,6 +141,7 @@ def test_reset_password_requires_new_credentials(api: APIClient):
                     user=username,
                     password=new_password,
                     connect_timeout=3,
+                    sslmode="require",
                 )
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT 1")
@@ -206,6 +209,7 @@ def test_user_connects_through_haproxy(api: APIClient):
                     user=username,
                     password=password,
                     connect_timeout=3,
+                    sslmode="require",
                 )
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT 1")

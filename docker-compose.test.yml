@@ -26,11 +26,15 @@ services:
       PGPORT: "5432"
       PGUSER: pgmanager
       PGDATABASE: pgmanager
+      PGMANAGER_HOST: ""
+      ENABLE_LAN: "true"
+      ENABLE_CLOUDFLARED: "false"
+      ENABLE_NETWORK: "true"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbouncer_shared:/etc/pgbouncer/shared
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://localhost:8080/health', context=ssl._create_unverified_context())"]
       interval: 3s
       timeout: 5s
       retries: 30
@@ -67,9 +71,12 @@ services:
       context: .
       dockerfile: Dockerfile.e2e
     environment:
-      PGMANAGER_URL: http://app:8080
+      PGMANAGER_URL: https://app:8080
       PGMANAGER_USERNAME: admin
       PGMANAGER_PASSWORD: admin
+      REQUESTS_CA_BUNDLE: /certs/pgmanager.crt
+    volumes:
+      - pgdata:/certs:ro
     depends_on:
       app:
         condition: service_healthy

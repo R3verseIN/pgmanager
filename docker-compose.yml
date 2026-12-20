@@ -51,6 +51,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.haproxy
+    profiles: [lan]
     ports:
       - "8081:8081"
     depends_on:
@@ -59,9 +60,21 @@ services:
       pgbouncer:
         condition: service_started
 
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel run --token ${TUNNEL_TOKEN}
+    restart: unless-stopped
+    profiles: [cloudflared]
+    depends_on:
+      app:
+        condition: service_started
+      pgbouncer:
+        condition: service_started
+
 networks:
   default:
-    name: pgmanager
+    name: ${NETWORK_NAME:-pgmanager}
+    external: ${NETWORK_EXTERNAL:-true}
 
 volumes:
   pgdata:

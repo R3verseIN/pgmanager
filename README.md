@@ -14,101 +14,122 @@
 
 - **Create a database** and **create an account** (username + password + database).
 - **Reset an account password** at any time.
-- Copy a ready-to-use **connection string** derived from the URL you opened the panel at.
 - **Delete** either one. Deleting a database also removes its accounts.
 - The panel is protected by one account from `.env` using a cookie-based session login.
-- One published port. HAProxy inspects each connection: web traffic goes to the panel, PostgreSQL traffic goes to PgBouncer. The raw database is never exposed.
+- Everything is TLS: the panel is HTTPS and PostgreSQL connections are encrypted to PgBouncer.
+- Three independent access paths — LAN, Cloudflare Tunnel, and a shared Docker network — each switchable on/off in `.env`.
 
-There are no roles, no sessions for panel users, no SQL console, no data browser, no backups, and no settings screens. Just the operations you need.
+There are no roles, no SQL console, no data browser, no backups, and no settings screens. Just the operations you need.
 
 ## Quick start
 
 ```bash
 cp .env.example .env
 # edit .env: set username and password
-docker compose up --build -d
+docker network create pgmanager   # needed only when ENABLE_NETWORK=true
+make up
 ```
 
-Open **http://localhost:8081** and log in with the `username` / `password` from `.env`.
+Open **https://localhost:8081** and log in with the `username` / `password` from `.env`. The panel uses a self-signed certificate, so your browser shows a warning once — accept it and it is remembered for that host.
 
 ## Configuration
 
-`.env` contains exactly two values:
+`.env` has strict values — missing or invalid settings stop startup with a clear error. There are no silent defaults.
 
 ```env
 username=admin
 password=change-me
+
+ENABLE_LAN=true          # true | false — publish HAProxy on :8081
+ENABLE_CLOUDFLARED=false # true | false — run the cloudflared tunnel
+ENABLE_NETWORK=true      # true | false — external "pgmanager" network others can join
+
+# Required only when ENABLE_CLOUDFLARED=true:
+TUNNEL_TOKEN=             # server-side only; clients never get it
+PGMANAGER_HOST=           # host:port written into connection strings
 ```
 
-Internal PostgreSQL and PgBouncer passwords are generated on first boot, stored in the data volume, and never appear in `.env`.
+Use `make up` / `make down` — they validate `.env` before starting. When `ENABLE_NETWORK=true`, create the network once with `docker network create pgmanager`. When `false`, Compose creates a private network scoped to this stack.
 
 ### Ports
 
-Only one port is published:
-
 | Port | Service | Purpose |
 |------|---------|---------|
-| `8081` | haproxy | Panel UI, API, and PostgreSQL connections |
+| `8081` | haproxy | HTTPS panel + PostgreSQL (when `ENABLE_LAN=true`) |
 
-HAProxy routes connections by their first bytes: HTTP requests go to the app on internal `8080`, PostgreSQL startup messages go to PgBouncer on internal `6432`. The `db` container has no published port.
+HAProxy inspects the first bytes of each connection: a TLS ClientHello goes to the app on internal `8080`, PostgreSQL packets go to PgBouncer on internal `6432`. The `db` container has no published port.
 
 ## Connecting an application
 
-Create a database, then create an account assigned to it. The UI shows a copyable connection string after you create or reset an account:
+The panel shows a connection string for **every enabled access path**:
 
+- **LAN** — `postgresql://USER:PASS@<host>:8081/DB?sslmode=require`
+- **Cloudflare Tunnel** — uses `PGMANAGER_HOST` from `.env`
+- **Docker network** — `postgresql://USER:PASS@pgbouncer:6432/DB?sslmode=require` from another container on the `pgmanager` network
+
+### Cloudflare Tunnel
+
+With `ENABLE_CLOUDFLARED=true`, create one tunnel with two public hostnames (no Cloudflare Access policy needed):
+
+| Hostname | Type | URL |
+|----------|------|-----|
+| `panel.example.com` | HTTP | `https://app:8080` (TLS verification off for the self-signed cert) |
+| `db.example.com` | TCP | `tcp://pgbouncer:6432` |
+
+On the client machine, install `cloudflared` and run:
+
+```bash
+cloudflared access tcp --hostname db.example.com --url 127.0.0.1:5432
+psql "postgresql://USER:PASS@127.0.0.1:5432/DB?sslmode=require"
 ```
-postgresql://USER:PASSWORD@YOUR-HOST:8081/DATABASE?sslmode=disable
-```
 
-The host and port come from the URL you used to open the panel. If you opened `http://192.168.1.10:8081`, the connection string uses `192.168.1.10:8081`. Use the same port as the web UI. HAProxy sends PostgreSQL traffic to PgBouncer; PgBouncer uses `scram-sha-256` with an `auth_query` that reads live role password hashes from PostgreSQL, so a deleted user or a reset password takes effect for new connections immediately. Connections are plaintext — use `sslmode=disable`.
+Set `PGMANAGER_HOST=127.0.0.1:5432` so copied connection strings match the local proxy. The tunnel token is server-side only — clients never receive it. Clients need egress on 80/443. Serverless platforms (Vercel, etc.) cannot run `cloudflared` and need Hyperdrive or a public IP instead.
 
-Created accounts may connect from **any IP**.
+Account passwords are not stored. Copy the full connection string right after creating or resetting an account.
 
-Account passwords are not stored. You can copy the full connection string right after creating or resetting an account, and copy a password-free template from a database's detail page at any time.
+## TLS certificate
+
+On first boot, a self-signed certificate is generated into the data volume (valid 10 years). On every later start it is checked and **regenerated only if missing or expired**. SANs include `localhost`, `pgmanager`, `pgbouncer`, `haproxy`, `app`, `127.0.0.1`, and the host IP. The app serves HTTPS with it; PgBouncer requires TLS with it. No renewal job — if you wipe the volume, the browser warning simply returns once.
 
 ## Architecture
 
 ```
-Browser ──HTTP──────┐
-                     ├─ HAProxy :8081 ──HTTP─────▶ FastAPI :8080  (SPA + API)
-App client ──PG─────┘                └─PG bytes──▶ PgBouncer :6432 ──▶ db :5432
+Browser ──TLS───────┐
+                    ├─ HAProxy :8081 ──TLS──────▶ app :8080  (HTTPS, SPA + API)
+App client ──PG─────┘              └─PG────────▶ PgBouncer :6432 ──▶ db :5432
 ```
 
-- **haproxy** — the only published port. Sniffs the first bytes of each connection and routes HTTP or PostgreSQL accordingly.
-- **app** — Python/FastAPI serving a small React UI and the API. Talks directly to `db` over the private network because `CREATE DATABASE` / `CREATE ROLE` cannot run through PgBouncer.
-- **pgbouncer** — connection pooling and authentication. Transaction pooling with HBA rules generated by the app on every create/delete.
-- **db** — PostgreSQL 17, private network only. Never exposed to the host.
-
-The app writes `pg_hba.conf` into a shared volume and sends `RELOAD` to PgBouncer, so new rules take effect immediately without a restart.
+- **haproxy** — the optional LAN port. Sniffs the first bytes and routes TLS to the app, PostgreSQL to PgBouncer.
+- **app** — Python/FastAPI serving the React UI over HTTPS. Talks directly to `db` over the private network because `CREATE DATABASE` / `CREATE ROLE` cannot run through PgBouncer.
+- **pgbouncer** — TLS-required connection pooling with `scram-sha-256` and an `auth_query` reading live role hashes.
+- **db** — PostgreSQL 17, private network only.
 
 ## API
 
-| Method | Path | Body | Description |
-|--------|------|------|-------------|
-| GET | `/api/databases` | — | List databases |
-| POST | `/api/databases` | `{"name": "..."}` | Create database |
-| DELETE | `/api/databases/{name}` | — | Delete database and its accounts |
-| GET | `/api/users` | — | List accounts |
-| POST | `/api/users` | `{"username", "password", "database"}` | Create account |
-| PATCH | `/api/users/{username}/password` | `{"password": "..."}` | Reset account password |
-| DELETE | `/api/users/{username}` | — | Delete account |
-
-All `/api/*` routes require a session cookie. `GET /health` is public.
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/auth/login` | Log in; sets the session cookie |
+| POST | `/api/auth/logout` | Log out |
+| GET | `/api/auth/session` | Check session |
+| GET | `/api/config` | Enabled access paths + configured host (public) |
+| GET | `/api/databases` | List databases |
+| POST | `/api/databases` | Create database |
+| DELETE | `/api/databases/{name}` | Delete database |
+| GET | `/api/users` | List accounts |
+| POST | `/api/users` | Create account |
+| PATCH | `/api/users/{username}/password` | Reset password |
+| DELETE | `/api/users/{username}` | Delete account |
 
 ## Development
 
 ```bash
 # UI
-cd backend/ui
-bun install --frozen-lockfile
-bun run build
+cd backend/ui && bun install --frozen-lockfile && bun run build
 
-# Backend — uv manages the environment and the lockfile
-uv sync --all-extras
+# Backend — uv manages the environment and lockfile
+uv sync --all-groups
 uv run uvicorn backend.main:app --reload --port 8080
 ```
-
-Tests:
 
 ```bash
 make test        # local tests, no Docker
