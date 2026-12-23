@@ -103,6 +103,21 @@ HBA_PATH = SHARED_DIR / "pg_hba.conf"
 CONFIG_DIR = Path(os.environ.get("PGCONFIG_DIR", "/etc/pgmanager"))
 BACKUP_SCHEDULES_PATH = CONFIG_DIR / "backup-schedules.json"
 
+# Backup/restore scratch space and job concurrency. Temporary files are deleted
+# after each operation; the directory can be mounted on a large volume.
+BACKUP_TEMP_DIR = Path(os.environ.get("BACKUP_TEMP_DIR", "/tmp/pgmanager"))
+_workers_raw = os.environ.get("BACKUP_WORKERS", "1")
+try:
+    BACKUP_WORKERS = int(_workers_raw)
+except ValueError as cause:
+    raise RuntimeError(
+        f"BACKUP_WORKERS must be a positive integer (got {_workers_raw!r})"
+    ) from cause
+if BACKUP_WORKERS < 1:
+    raise RuntimeError(
+        f"BACKUP_WORKERS must be a positive integer (got {_workers_raw!r})"
+    )
+
 # Static React build. STATIC_DIR is explicit so tests can point at a temp build.
 STATIC_DIR = Path(
     os.environ.get("STATIC_DIR", str(Path(__file__).resolve().parent / "static"))

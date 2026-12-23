@@ -19,7 +19,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from psycopg2 import sql
 
-from . import accounts, config, db
+from . import accounts, config, db, jobs, workspace
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +49,6 @@ class BackupDisabledError(BackupError):
     pass
 
 
-class BackupConflictError(BackupError):
-    pass
-
-
 class BackupConfigError(BackupError):
     pass
 
@@ -62,10 +58,74 @@ class BackupNotFoundError(BackupError):
 
 
 _config_lock = threading.Lock()
-_locks_guard = threading.Lock()
-_operation_locks: dict[str, threading.Lock] = {}
 _scheduler_stop = threading.Event()
 _scheduler_thread: threading.Thread | None = None
+
+_resources_lock = threading.Lock()
+_active_processes: set[subprocess.Popen] = set()
+_active_bodies: set[object] = set()
+_cancel_event = threading.Event()
+
+
+def prepare_workspace() -> None:
+    _workspace().prepare()
+
+
+def _workspace() -> workspace.TempWorkspace:
+    legacy_root = Path(tempfile.gettempdir())
+    return workspace.TempWorkspace(config.BACKUP_TEMP_DIR, legacy_root)
+
+
+def _check_cancelled() -> None:
+    if _cancel_event.is_set():
+        raise BackupError("Operation cancelled: server is shutting down")
+
+
+def _register_process(proc: subprocess.Popen) -> None:
+    with _resources_lock:
+        if _cancel_event.is_set():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            raise BackupError("Operation cancelled: server is shutting down")
+        _active_processes.add(proc)
+
+
+def _unregister_process(proc: subprocess.Popen) -> None:
+    with _resources_lock:
+        _active_processes.discard(proc)
+
+
+def _register_body(body: object) -> None:
+    with _resources_lock:
+        if _cancel_event.is_set():
+            close = getattr(body, "close", None)
+            if callable(close):
+                close()
+            raise BackupError("Operation cancelled: server is shutting down")
+        _active_bodies.add(body)
+
+
+def _unregister_body(body: object) -> None:
+    with _resources_lock:
+        _active_bodies.discard(body)
+
+
+def cancel_active_operations() -> None:
+    _cancel_event.set()
+    with _resources_lock:
+        processes = list(_active_processes)
+        bodies = list(_active_bodies)
+    for proc in processes:
+        if proc.poll() is None:
+            proc.kill()
+    for body in bodies:
+        close = getattr(body, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception as cause:
+                logger.error("Closing S3 response stream during shutdown failed: %s", cause)
 
 
 def _now() -> datetime:
