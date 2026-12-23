@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
 from pydantic import BaseModel, Field
 
-from . import accounts, backup, config, db, jobs, pgbouncer, ratelimit
+from . import accounts, backup, config, db, jobs, pgbouncer, ratelimit, tables
 SESSION_COOKIE = "pgmanager_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 _sessions: dict[str, float] = {}
@@ -396,19 +396,51 @@ def require_backup_enabled() -> None:
         raise _http_for_backup(cause) from cause
 
 
-def _check_backup_database(name: str) -> str:
+def _check_database(name: str) -> str:
     name = check_name(name, "database name")
     if name in config.PROTECTED_DATABASES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database is protected")
     return name
 
 
-def _require_backup_database_exists(name: str) -> None:
+def _require_database_exists(name: str) -> None:
     if not db.run(
         "SELECT 1 FROM pg_database WHERE datname = %s AND datistemplate = false",
         (name,),
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Database not found")
+
+
+def _http_for_table(cause: tables.TableError) -> HTTPException:
+    if isinstance(cause, tables.TableNotFoundError):
+        code = status.HTTP_404_NOT_FOUND
+    elif isinstance(cause, tables.TableTimeoutError):
+        code = status.HTTP_504_GATEWAY_TIMEOUT
+    else:
+        code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    return HTTPException(code, str(cause))
+
+
+@app.get("/api/databases/{name}/tables", dependencies=[Depends(require_session)])
+def list_database_tables(name: str) -> dict[str, object]:
+    database = _check_database(name)
+    _require_database_exists(database)
+    try:
+        return tables.list_tables(database)
+    except tables.TableError as cause:
+        raise _http_for_table(cause) from cause
+
+
+@app.get("/api/databases/{name}/table", dependencies=[Depends(require_session)])
+def preview_database_table(
+    name: str, schema: str, table: str
+) -> dict[str, object]:
+    database = _check_database(name)
+    _require_database_exists(database)
+    try:
+        return tables.preview_table(database, schema, table)
+    except tables.TableError as cause:
+        raise _http_for_table(cause) from cause
 
 
 @app.get("/api/backups/config", dependencies=[Depends(require_session)])
@@ -426,8 +458,8 @@ def backup_config() -> dict[str, object]:
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def save_backup_schedule(database: str, req: BackupScheduleRequest) -> dict[str, object]:
-    database = _check_backup_database(database)
-    _require_backup_database_exists(database)
+    database = _check_database(database)
+    _require_database_exists(database)
     try:
         entry = backup.save_schedule(database, req.interval_minutes, req.keep)
     except backup.BackupError as cause:
@@ -440,7 +472,7 @@ def save_backup_schedule(database: str, req: BackupScheduleRequest) -> dict[str,
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def delete_backup_schedule(database: str) -> dict[str, bool]:
-    database = _check_backup_database(database)
+    database = _check_database(database)
     try:
         deleted = backup.delete_schedule(database)
     except backup.BackupError as cause:
@@ -459,8 +491,8 @@ def delete_backup_schedule(database: str) -> dict[str, bool]:
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def run_backup_now(database: str) -> dict[str, object]:
-    database = _check_backup_database(database)
-    _require_backup_database_exists(database)
+    database = _check_database(database)
+    _require_database_exists(database)
     try:
         if database not in backup.get_schedules():
             raise HTTPException(
@@ -491,7 +523,7 @@ def list_backup_databases() -> list[dict[str, object]]:
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def restore_backup(req: RestoreRequest) -> dict[str, object]:
-    database = _check_backup_database(req.database)
+    database = _check_database(req.database)
     try:
         backup.validate_backup_key(database, req.key)
     except backup.BackupError as cause:
@@ -512,7 +544,7 @@ def list_backup_jobs(
     database: str | None = None, active: bool = False
 ) -> list[dict[str, object]]:
     if database is not None:
-        database = _check_backup_database(database)
+        database = _check_database(database)
     return jobs.manager.list_jobs(database=database, active_only=active)
 
 
@@ -532,7 +564,7 @@ def get_backup_job(job_id: str) -> dict[str, object]:
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def list_database_backups(database: str) -> dict[str, object]:
-    database = _check_backup_database(database)
+    database = _check_database(database)
     try:
         return backup.list_database_backups(database)
     except backup.BackupError as cause:

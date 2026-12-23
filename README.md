@@ -16,11 +16,12 @@
 - **Reset an account password** at any time.
 - **Delete** either one. Deleting a database also removes its accounts.
 - **Back up** a database to S3 on a UI-set schedule, and **restore** from S3 even if the database no longer exists.
+- **Preview tables** read-only: browse ordinary tables and inspect their first 100 rows.
 - The panel is protected by one account from `.env` using a cookie-based session login.
 - Everything is TLS: the panel is HTTPS and PostgreSQL connections are encrypted to PgBouncer.
 - Four independent access paths — LAN, internal only (localhost), Cloudflare Tunnel, and a shared Docker network — each switchable on/off in `.env`.
 
-There are no roles, no SQL console, no data browser, and no settings screens. Just the operations you need.
+There are no roles, no SQL console, and no settings screens. The Data tab is a bounded read-only preview, not a query editor. Just the operations you need.
 
 ## Quick start
 
@@ -127,6 +128,15 @@ Account passwords are not stored. Copy the full connection string right after cr
 - Deleting a database keeps its backups and schedule.
 - Legacy custom-format `.dump` objects are ignored. They are never deleted automatically; use `scripts/purge-legacy-backups.py` (dry-run by default, `--apply` to delete) after loading the S3 variables into the environment.
 
+## Table preview
+
+The **Data** tab on a database lists ordinary and partitioned tables in user schemas (system schemas, views, and foreign tables are omitted). Opening a table shows its first 100 rows, read-only:
+
+- No SQL input, sorting, paging, or server-side search.
+- Row counts in the table list are PostgreSQL estimates; an exact `COUNT(*)` is never run.
+- A filter box searches only the rows already loaded in the browser.
+- Large cell values are truncated, and queries run with a read-only transaction and a 5-second statement timeout.
+
 ## Rate limiting
 
 The web UI/API has an in-memory sliding-window rate limiter: login is capped at 10/minute per peer IP, and other `/api/*` routes at 120/minute per session. Exceeding a limit returns `429` with a `Retry-After` header. Counters are per-process and reset on restart; `/health` and `/api/config` are exempt. PostgreSQL/PgBouncer traffic is not rate limited by this — PgBouncer uses its own connection limits.
@@ -159,6 +169,8 @@ App client ──PG─────┘              └─PG───────
 | GET | `/api/databases` | List databases |
 | POST | `/api/databases` | Create database |
 | DELETE | `/api/databases/{name}` | Delete database |
+| GET | `/api/databases/{name}/tables` | List tables in user schemas with estimated row counts |
+| GET | `/api/databases/{name}/table?schema=&table=` | Preview the first 100 rows of one table |
 | GET | `/api/users` | List accounts |
 | POST | `/api/users` | Create account |
 | PATCH | `/api/users/{username}/password` | Reset password |

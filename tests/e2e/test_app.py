@@ -1,6 +1,7 @@
 import os
 import time
 import uuid
+from urllib.parse import urlencode
 
 import psycopg2
 import pytest
@@ -125,6 +126,81 @@ def test_new_user_can_create_tables(api: APIClient):
                 time.sleep(1)
         else:
             pytest.fail(f"Created user cannot create tables: {last_error}")
+    finally:
+        assert api.delete(f"/api/users/{username}").status_code == 200
+        assert api.delete(f"/api/databases/{database}").status_code == 200
+
+
+def test_table_preview_lists_tables_and_reads_rows(api: APIClient):
+    database = unique("db")
+    username = unique("usr")
+    password = "secret123"
+
+    assert api.post("/api/databases", {"name": database}).status_code == 201
+    try:
+        response = api.post(
+            "/api/users",
+            {"username": username, "password": password, "database": database, "account_type": "app"},
+        )
+        assert response.status_code == 201, response.text
+
+        deadline = time.monotonic() + 20
+        last_error: BaseException | None = None
+        while time.monotonic() < deadline:
+            try:
+                connection = psycopg2.connect(
+                    host="pgbouncer",
+                    port=6432,
+                    dbname=database,
+                    user=username,
+                    password=password,
+                    connect_timeout=3,
+                    sslmode="require",
+                )
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        'CREATE TABLE "weird table" '
+                        "(id integer PRIMARY KEY, note text)"
+                    )
+                    cursor.execute(
+                        'INSERT INTO "weird table" VALUES (1, NULL), (2, %s)',
+                        ("x" * 600,),
+                    )
+                    cursor.execute(
+                        'CREATE VIEW note_view AS SELECT id FROM "weird table"'
+                    )
+                connection.commit()
+                connection.close()
+                break
+            except psycopg2.Error as exc:
+                last_error = exc
+                time.sleep(1)
+        else:
+            pytest.fail(f"Could not prepare preview table: {last_error}")
+
+        catalog = api.get(f"/api/databases/{database}/tables")
+        assert catalog.status_code == 200, catalog.text
+        public_tables = {
+            table["name"]: table
+            for schema in catalog.json()["schemas"]
+            if schema["name"] == "public"
+            for table in schema["tables"]
+        }
+        assert "weird table" in public_tables
+        assert public_tables["weird table"]["column_count"] == 2
+        assert "note_view" not in public_tables
+
+        query = urlencode({"schema": "public", "table": "weird table"})
+        preview = api.get(f"/api/databases/{database}/table?{query}")
+        assert preview.status_code == 200, preview.text
+        body = preview.json()
+        assert body["columns"] == [
+            {"name": "id", "type": "integer"},
+            {"name": "note", "type": "text"},
+        ]
+        assert body["rows"] == [["1", None], ["2", "x" * 500]]
+        assert body["has_more"] is False
+        assert body["truncated"] is True
     finally:
         assert api.delete(f"/api/users/{username}").status_code == 200
         assert api.delete(f"/api/databases/{database}").status_code == 200

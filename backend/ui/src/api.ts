@@ -109,6 +109,57 @@ export function deleteDatabase(name: string): Promise<void> {
   });
 }
 
+export type TableKind = "table" | "partitioned table";
+
+export interface DatabaseTable {
+  name: string;
+  kind: TableKind;
+  estimated_rows: number | null;
+  column_count: number;
+}
+
+export interface DatabaseSchema {
+  name: string;
+  tables: DatabaseTable[];
+}
+
+export interface DatabaseTables {
+  schemas: DatabaseSchema[];
+}
+
+export interface TableColumn {
+  name: string;
+  type: string;
+}
+
+export interface TablePreview {
+  schema: string;
+  table: string;
+  kind: TableKind;
+  estimated_rows: number | null;
+  columns: TableColumn[];
+  rows: (string | null)[][];
+  has_more: boolean;
+  truncated: boolean;
+}
+
+export function listDatabaseTables(database: string): Promise<DatabaseTables> {
+  return request<DatabaseTables>(
+    `/api/databases/${encodeURIComponent(database)}/tables`,
+  );
+}
+
+export function previewDatabaseTable(
+  database: string,
+  schema: string,
+  table: string,
+): Promise<TablePreview> {
+  const params = new URLSearchParams({ schema, table });
+  return request<TablePreview>(
+    `/api/databases/${encodeURIComponent(database)}/table?${params.toString()}`,
+  );
+}
+
 export interface NewUser {
   username: string;
   password: string;

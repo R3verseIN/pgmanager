@@ -41,6 +41,10 @@ A self-signed certificate is generated into the data volume on first boot (via `
 
 Creating an account validates names, creates a login role, grants `CONNECT` on the database and `USAGE` on `public` plus read/write on existing and future tables, records the assignment in `managed_users`, and regenerates PgBouncer's HBA rules. Deleting a database terminates connections, drops it and its linked accounts, then regenerates HBA rules. System databases (`postgres`, `template0`, `template1`, `pgmanager`) are protected.
 
+## Table preview
+
+The database **Data** tab lists ordinary and partitioned tables in non-system schemas from `pg_class`/`pg_namespace`. A preview opens the target database through the internal connection in a read-only transaction with a 5-second `statement_timeout`, resolves the requested schema/table from the catalog, and quotes identifiers with `psycopg2.sql.Identifier`. It returns at most 100 rows (`LIMIT 101` detects whether more exist), casts values to text, truncates long cells, and never runs `COUNT(*)`, `OFFSET`, arbitrary SQL, or server-side search. System databases remain protected, and all routes require the panel session.
+
 ## PgBouncer
 
 `pgbouncer.ini` uses a wildcard database entry (`* = host=db port=5432`). Authentication is `auth_type = hba` with an `auth_query` calling `pgbouncer_get_user()`, which reads live password hashes from `pg_authid`. The app writes one allow-all rule per managed user and sends `RELOAD` over a TLS admin connection.

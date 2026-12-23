@@ -6,6 +6,7 @@ import {
   DatabaseBackup,
   Plus,
   Settings2,
+  Table2,
   Trash2,
   Users,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import EmptyState from "../components/EmptyState";
 import ErrorState from "../components/ErrorState";
 import ResetPasswordDrawer from "../components/ResetPasswordDrawer";
 import { SkeletonRows } from "../components/Skeleton";
+import TableBrowser from "../components/TableBrowser";
 import Tabs, { type TabItem } from "../components/Tabs";
 import { useToast } from "../components/Toast";
 import { copyText } from "../lib/clipboard";
@@ -34,7 +36,7 @@ import { btnGhost, btnPrimary, cardClass, btnDangerOutline } from "../lib/ui";
 import { useCreateDrawer } from "../lib/useCreateDrawer";
 import type { ManagedUser } from "../api";
 
-const TAB_IDS = ["connection", "accounts", "backup", "danger"] as const;
+const TAB_IDS = ["connection", "accounts", "data", "backup", "danger"] as const;
 type TabId = (typeof TAB_IDS)[number];
 
 function isTabId(value: string | null): value is TabId {
@@ -90,6 +92,11 @@ export default function DatabaseDetail() {
           {databaseAccounts.length}
         </span>
       ),
+    },
+    {
+      id: "data",
+      label: "Data",
+      icon: <Table2 size={15} aria-hidden="true" />,
     },
     {
       id: "backup",
@@ -284,6 +291,8 @@ export default function DatabaseDetail() {
               ))}
             </div>
           ))}
+
+        {activeTab === "data" && <TableBrowser key={name} database={name} />}
 
         {activeTab === "backup" && <BackupSection database={name} />}
 
