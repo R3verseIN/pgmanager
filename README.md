@@ -120,10 +120,12 @@ Account passwords are not stored. Copy the full connection string right after cr
 ## Backups and restore
 
 - Enable with the four `S3_*` variables; leave them empty to disable. A partial set is a startup error.
-- Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are deterministic plain-SQL `pg_dump` archives compressed with gzip at `<database>/<database>-<timestamp>-<sha256>.sql.gz`. The dump is written to a temporary local file during the run and deleted afterwards; only the compressed archive is kept in S3.
+- Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are deterministic plain-SQL `pg_dump` archives compressed with gzip at `<database>/<database>-<timestamp>-<sha256>.sql.gz`. Temporary files live in `BACKUP_TEMP_DIR` (default `/tmp/pgmanager`), are removed after every operation, and stale files are cleaned at startup; only the compressed archive is kept in S3.
 - Each backup's SHA-256 is part of its key. If a new dump matches the latest backup, the upload is skipped and no duplicate object is created.
+- Backup and restore requests start background jobs and return `202`. The UI polls job status/progress; `BACKUP_WORKERS` (default `1`) controls concurrent operations. Job failures include the failing phase and full error; there are no fallback formats or silent retries.
 - The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Open a database from that list to see its backups and restore one; restore creates the database if missing, or drops and recreates it if present.
 - Deleting a database keeps its backups and schedule.
+- Legacy custom-format `.dump` objects are ignored. They are never deleted automatically; use `scripts/purge-legacy-backups.py` (dry-run by default, `--apply` to delete) after loading the S3 variables into the environment.
 
 ## Rate limiting
 
@@ -164,10 +166,12 @@ App client ──PG─────┘              └─PG───────
 | GET | `/api/backups/config` | Backup feature state + per-database schedules |
 | PUT | `/api/backups/schedules/{database}` | Set backup interval (minutes) and retention |
 | DELETE | `/api/backups/schedules/{database}` | Remove a database's backup schedule |
-| POST | `/api/backups/schedules/{database}/run` | Back up now |
+| POST | `/api/backups/schedules/{database}/run` | Start backup job (`202`, returns job) |
+| GET | `/api/backups/jobs` | List jobs (`database`, `active=true` filters) |
+| GET | `/api/backups/jobs/{job_id}` | Get job status/progress/result/error |
 | GET | `/api/backups` | List backup databases directly from S3 (summaries) |
 | GET | `/api/backups/{database}` | List backups for one database directly from S3 |
-| POST | `/api/backups/restore` | Restore `{database, key}` from S3 |
+| POST | `/api/backups/restore` | Start restore job (`202`) for `{database, key}` |
 
 ## Development
 

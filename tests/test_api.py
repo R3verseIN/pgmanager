@@ -1,9 +1,10 @@
+import threading
 import time
 from datetime import datetime, timezone
 
 import pytest
 
-from backend import backup, config, db, main, pgbouncer
+from backend import backup, config, db, jobs, main, pgbouncer
 
 
 @pytest.fixture
@@ -314,27 +315,109 @@ def test_backups_disabled(authed_client, monkeypatch):
     assert response.status_code == 503
 
 
-def test_run_backup_reports_deduplicated(authed_client, monkeypatch):
+def _wait_job(client, job_id: str, timeout: float = 2.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/backups/jobs/{job_id}")
+        assert response.status_code == 200
+        body = response.json()
+        if body["status"] in ("succeeded", "failed"):
+            return body
+        time.sleep(0.01)
+    pytest.fail(f"Job {job_id} did not finish")
+
+
+def test_run_backup_returns_job_with_deduplicated_result(authed_client, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
     monkeypatch.setattr(backup, "get_schedules", lambda: {"appdb": {"keep": 2}})
     monkeypatch.setattr(db, "run", lambda *args, **kwargs: [("1",)])
+    digest = "a" * 64
     monkeypatch.setattr(
         backup,
         "run_backup",
-        lambda database: backup.BackupResult(
-            key=f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz",
-            sha256="a" * 64,
+        lambda database, progress: backup.BackupResult(
+            key=f"appdb/appdb-20261220T183900123456Z-{digest}.sql.gz",
+            sha256=digest,
             deduplicated=True,
         ),
     )
 
     response = authed_client.post("/api/backups/schedules/appdb/run")
 
-    assert response.status_code == 200
-    assert response.json() == {
-        "key": f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz",
+    assert response.status_code == 202
+    created = response.json()
+    assert created["kind"] == "backup"
+    assert created["database"] == "appdb"
+    finished = _wait_job(authed_client, created["id"])
+    assert finished["status"] == "succeeded"
+    assert finished["result"] == {
+        "key": f"appdb/appdb-20261220T183900123456Z-{digest}.sql.gz",
+        "sha256": digest,
         "deduplicated": True,
     }
+    active = authed_client.get(
+        "/api/backups/jobs", params={"database": "appdb", "active": "true"}
+    )
+    assert active.status_code == 200
+    assert active.json() == []
+
+
+def test_run_backup_conflict_returns_409(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
+    monkeypatch.setattr(backup, "get_schedules", lambda: {"appdb": {"keep": 2}})
+    monkeypatch.setattr(db, "run", lambda *args, **kwargs: [("1",)])
+    gate = threading.Event()
+    monkeypatch.setattr(
+        backup,
+        "run_backup",
+        lambda database, progress: gate.wait(timeout=5) and backup.BackupResult(
+            key="appdb/appdb-20261220T183900123456Z-" + "a" * 64 + ".sql.gz",
+            sha256="a" * 64,
+            deduplicated=False,
+        ),
+    )
+    accepted = authed_client.post("/api/backups/schedules/appdb/run")
+    assert accepted.status_code == 202
+    try:
+        conflict = authed_client.post("/api/backups/schedules/appdb/run")
+        assert conflict.status_code == 409
+        assert "already active" in conflict.json()["detail"]
+    finally:
+        gate.set()
+        _wait_job(authed_client, accepted.json()["id"])
+
+
+def test_restore_returns_job_result(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
+    key = f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz"
+    monkeypatch.setattr(
+        backup,
+        "restore_backup",
+        lambda database, backup_key, progress: backup_key,
+    )
+
+    response = authed_client.post(
+        "/api/backups/restore",
+        json={"database": "appdb", "key": key},
+    )
+
+    assert response.status_code == 202
+    finished = _wait_job(authed_client, response.json()["id"])
+    assert finished["status"] == "succeeded"
+    assert finished["result"] == {"key": key}
+
+
+def test_job_not_found_returns_404(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
+
+    response = authed_client.get("/api/backups/jobs/missing")
+
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"]
 
 
 def test_restore_rejects_legacy_backup_key(authed_client, monkeypatch):

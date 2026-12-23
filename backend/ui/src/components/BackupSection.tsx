@@ -9,13 +9,16 @@ import {
   runBackupNow,
   saveBackupSchedule,
   type BackupConfig,
+  type BackupJob,
   type BackupSchedule,
 } from "../api";
 import { useAuth } from "../lib/auth";
+import { useBackupJob } from "../lib/useBackupJob";
 import { formatDateTime } from "../lib/text";
 import { btnGhost, btnPrimary, btnSecondary, cardClass, inputClass } from "../lib/ui";
 import ErrorState from "./ErrorState";
 import Field from "./Field";
+import JobProgress from "./JobProgress";
 import { useToast } from "./Toast";
 
 type BusyAction = "save" | "delete" | "run" | null;
@@ -55,6 +58,29 @@ export default function BackupSection({ database }: { database: string }) {
   }, [load]);
 
   const schedule: BackupSchedule | undefined = config?.schedules[database];
+
+  const handleJobSettled = useCallback(
+    async (job: BackupJob) => {
+      if (job.status === "failed") {
+        toast.error(job.error ?? "Backup failed.");
+        return;
+      }
+      const result = job.result;
+      if (result?.deduplicated === true) {
+        toast.success("Database is unchanged; existing backup kept.");
+      } else {
+        const key = result?.key ?? "";
+        toast.success(`Backup created: ${key.split("/").pop() ?? key}`);
+      }
+      await load();
+    },
+    [load, toast],
+  );
+
+  const backupJob = useBackupJob(database, "backup", {
+    onSettled: handleJobSettled,
+    onUnauthorized: expire,
+  });
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
@@ -113,20 +139,14 @@ export default function BackupSection({ database }: { database: string }) {
   }
 
   async function handleRunNow() {
-    if (busy !== null) return;
+    if (busy !== null || backupJob.active) return;
     setBusy("run");
     try {
-      const { key, deduplicated } = await runBackupNow(database);
-      if (deduplicated) {
-        toast.success("Database is unchanged; existing backup kept.");
-      } else {
-        toast.success(`Backup created: ${key.split("/").pop() ?? key}`);
-      }
-      await load();
+      const job = await runBackupNow(database);
+      backupJob.startJob(job);
     } catch (cause) {
       if (isUnauthorized(cause)) expire();
       else toast.error(messageOf(cause));
-      await load();
     } finally {
       setBusy(null);
     }
@@ -237,10 +257,10 @@ export default function BackupSection({ database }: { database: string }) {
                       type="button"
                       className={btnSecondary}
                       onClick={() => void handleRunNow()}
-                      disabled={busy !== null}
+                      disabled={busy !== null || backupJob.active}
                     >
                       <Play size={15} aria-hidden="true" />
-                      {busy === "run" ? "Backing up…" : "Backup now"}
+                      {backupJob.active ? "Backing up…" : "Backup now"}
                     </button>
                     <button
                       type="button"
@@ -255,6 +275,12 @@ export default function BackupSection({ database }: { database: string }) {
                 )}
               </div>
             </form>
+
+            <JobProgress
+              job={backupJob.job}
+              pollError={backupJob.pollError}
+              onDismiss={backupJob.clearJob}
+            />
 
             <p className="mt-5 text-[13px] leading-relaxed text-zinc-500">
               Backups are stored in S3. Scheduled runs skip the upload when the

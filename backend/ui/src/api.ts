@@ -182,13 +182,54 @@ export function deleteBackupSchedule(database: string): Promise<void> {
   );
 }
 
-export function runBackupNow(
-  database: string,
-): Promise<{ key: string; deduplicated: boolean }> {
-  return request<{ key: string; deduplicated: boolean }>(
+export type BackupJobStatus = "queued" | "running" | "succeeded" | "failed";
+export type BackupJobKind = "backup" | "restore";
+
+export interface BackupJob {
+  id: string;
+  kind: BackupJobKind;
+  database: string;
+  status: BackupJobStatus;
+  phase: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  processed_bytes: number;
+  total_bytes: number | null;
+  error: string | null;
+  result: {
+    key?: string;
+    sha256?: string;
+    deduplicated?: boolean;
+  } | null;
+}
+
+export function runBackupNow(database: string): Promise<BackupJob> {
+  return request<BackupJob>(
     `/api/backups/schedules/${encodeURIComponent(database)}/run`,
     { method: "POST" },
   );
+}
+
+export function restoreBackup(database: string, key: string): Promise<BackupJob> {
+  return request<BackupJob>("/api/backups/restore", {
+    method: "POST",
+    body: JSON.stringify({ database, key }),
+  });
+}
+
+export function getBackupJob(jobId: string): Promise<BackupJob> {
+  return request<BackupJob>(
+    `/api/backups/jobs/${encodeURIComponent(jobId)}`,
+  );
+}
+
+export function listBackupJobs(
+  database: string,
+  activeOnly: boolean,
+): Promise<BackupJob[]> {
+  const params = new URLSearchParams({ database, active: String(activeOnly) });
+  return request<BackupJob[]>(`/api/backups/jobs?${params.toString()}`);
 }
 
 export interface BackupObject {
@@ -217,11 +258,4 @@ export function listBackupDatabases(): Promise<BackupDatabaseSummary[]> {
 
 export function listDatabaseBackups(database: string): Promise<BackupDatabase> {
   return request<BackupDatabase>(`/api/backups/${encodeURIComponent(database)}`);
-}
-
-export function restoreBackup(database: string, key: string): Promise<void> {
-  return request<void>("/api/backups/restore", {
-    method: "POST",
-    body: JSON.stringify({ database, key }),
-  });
 }

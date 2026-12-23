@@ -14,14 +14,17 @@ import {
   messageOf,
   restoreBackup,
   type BackupDatabase,
+  type BackupJob,
   type BackupObject,
 } from "../api";
 import BackupDisabledNotice from "../components/BackupDisabledNotice";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ErrorState from "../components/ErrorState";
+import JobProgress from "../components/JobProgress";
 import { SkeletonRows } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { useAuth } from "../lib/auth";
+import { useBackupJob } from "../lib/useBackupJob";
 import { useData } from "../lib/data";
 import { backupCountLabel, formatBytes, formatDateTime } from "../lib/text";
 import { btnGhost, btnSecondary, cardClass } from "../lib/ui";
@@ -65,15 +68,33 @@ export default function RestoreDetail() {
     void load();
   }, [load]);
 
-  async function confirmRestore() {
-    if (pending === null || busy) return;
-    setBusy(true);
-    try {
-      await restoreBackup(name, pending.key);
-      setPending(null);
+  const handleJobSettled = useCallback(
+    async (job: BackupJob) => {
+      if (job.status === "failed") {
+        toast.error(job.error ?? "Restore failed.");
+        await load();
+        await refresh();
+        return;
+      }
       toast.success(`Database ${name} restored.`);
       await refresh();
       navigate(`/databases/${encodeURIComponent(name)}`);
+    },
+    [load, name, navigate, refresh, toast],
+  );
+
+  const restoreJob = useBackupJob(name, "restore", {
+    onSettled: handleJobSettled,
+    onUnauthorized: expire,
+  });
+
+  async function confirmRestore() {
+    if (pending === null || busy || restoreJob.active) return;
+    setBusy(true);
+    try {
+      const job = await restoreBackup(name, pending.key);
+      setPending(null);
+      restoreJob.startJob(job);
     } catch (cause) {
       if (isUnauthorized(cause)) expire();
       else toast.error(messageOf(cause));
@@ -117,6 +138,12 @@ export default function RestoreDetail() {
         </div>
       </div>
 
+      <JobProgress
+        job={restoreJob.job}
+        pollError={restoreJob.pollError}
+        onDismiss={restoreJob.clearJob}
+      />
+
       {loading && details === null && enabled !== false && <SkeletonRows rows={3} />}
 
       {enabled === false && <BackupDisabledNotice />}
@@ -158,6 +185,7 @@ export default function RestoreDetail() {
                   type="button"
                   className={btnSecondary}
                   onClick={() => setPending(backup)}
+                  disabled={busy || restoreJob.active}
                   aria-label={`Restore ${backup.filename} into ${name}`}
                 >
                   <RotateCcw size={14} aria-hidden="true" />

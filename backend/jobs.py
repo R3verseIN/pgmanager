@@ -6,7 +6,9 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Callable, Protocol
+
+from . import config
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,16 @@ class Job:
         }
 
 
+class ProgressSink(Protocol):
+    def update(
+        self,
+        phase: str,
+        *,
+        processed_bytes: int = 0,
+        total_bytes: int | None = None,
+    ) -> None: ...
+
+
 class ProgressReporter:
     def __init__(self, manager: "JobManager", job_id: str) -> None:
         self._manager = manager
@@ -87,17 +99,6 @@ class ProgressReporter:
             processed_bytes=processed_bytes,
             total_bytes=total_bytes,
         )
-
-
-class NoopProgress:
-    def update(
-        self,
-        phase: str,
-        *,
-        processed_bytes: int = 0,
-        total_bytes: int | None = None,
-    ) -> None:
-        del phase, processed_bytes, total_bytes
 
 
 class JobManager:
@@ -157,6 +158,7 @@ class JobManager:
                 job._finished_at_monotonic = time.monotonic()
                 if self._active_by_database.get(database) == job_id:
                     del self._active_by_database[database]
+                self._condition.notify_all()
                 raise JobUnavailableError(job.error) from cause
             return job.snapshot()
 
@@ -203,17 +205,33 @@ class JobManager:
                 with self._condition:
                     job = self._jobs.get(job_id)
                     if job is not None:
-                        self._fail_locked(job, error)
+                        if job.status == "running":
+                            self._fail_locked(job, error)
+                        else:
+                            logger.error(
+                                "Job %s failed after it was marked %s: %s",
+                                job_id,
+                                job.status,
+                                error,
+                            )
+                    self._condition.notify_all()
             else:
                 with self._condition:
                     job = self._jobs.get(job_id)
                     if job is not None:
-                        job.status = "succeeded"
-                        job.phase = "done"
-                        job.result = result
-                        job.finished_at = _now_iso()
-                        job._finished_at_monotonic = time.monotonic()
-                        self._release_database_locked(job)
+                        if job.status == "running":
+                            job.status = "succeeded"
+                            job.phase = "done"
+                            job.result = result
+                            job.finished_at = _now_iso()
+                            job._finished_at_monotonic = time.monotonic()
+                            self._release_database_locked(job)
+                        else:
+                            logger.error(
+                                "Job %s finished after it was marked %s; result discarded",
+                                job_id,
+                                job.status,
+                            )
                     self._condition.notify_all()
         finally:
             if acquired:
@@ -308,6 +326,11 @@ class JobManager:
                         job,
                         "Server is shutting down before the operation started",
                     )
+                elif job.status == "running":
+                    self._fail_locked(
+                        job,
+                        "Server is shutting down during the operation",
+                    )
             self._condition.notify_all()
             threads = list(self._threads.values())
         deadline = time.monotonic() + timeout
@@ -318,33 +341,13 @@ class JobManager:
             thread.join(timeout=remaining)
         still_running = [thread for thread in threads if thread.is_alive()]
         if still_running:
-            with self._condition:
-                for job in self._jobs.values():
-                    if job.status == "running":
-                        self._fail_locked(
-                            job,
-                            "Server shut down before the operation completed",
-                        )
-                self._condition.notify_all()
             logger.error(
-                "%d background job(s) did not finish within %.1fs shutdown timeout",
+                "%d background job thread(s) did not finish within %.1fs shutdown timeout",
                 len(still_running),
                 timeout,
             )
 
-    def reset(self) -> None:
-        """Testing helper: discard all jobs and start with a fresh manager."""
-        with self._condition:
-            if any(
-                job.status in ("queued", "running")
-                for job in self._jobs.values()
-            ):
-                raise JobError("Cannot reset job manager while jobs are active")
-            self._jobs.clear()
-            self._active_by_database.clear()
-            self._threads.clear()
-            self._shutting_down = False
-            self._slots = threading.Semaphore(self._max_workers)
 
 
-manager = JobManager(max_workers=1)
+
+manager = JobManager(max_workers=config.BACKUP_WORKERS)

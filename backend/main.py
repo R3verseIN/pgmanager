@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
 from pydantic import BaseModel, Field
 
-from . import accounts, backup, config, db, pgbouncer, ratelimit
+from . import accounts, backup, config, db, jobs, pgbouncer, ratelimit
 SESSION_COOKIE = "pgmanager_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 _sessions: dict[str, float] = {}
@@ -26,6 +26,7 @@ async def lifespan(_: FastAPI):
         raise RuntimeError(f"UI build missing: {config.STATIC_DIR / 'index.html'}")
     if not (config.STATIC_DIR / "assets").is_dir():
         raise RuntimeError(f"UI assets missing: {config.STATIC_DIR / 'assets'}")
+    backup.prepare_workspace()
     db.init_schema()
     pgbouncer.sync()
     backup.start_scheduler()
@@ -33,6 +34,8 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         backup.stop_scheduler()
+        backup.cancel_active_operations()
+        jobs.manager.shutdown()
 
 
 app = FastAPI(title="pgmanager", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -367,10 +370,20 @@ class RestoreRequest(BaseModel):
 def _http_for_backup(cause: backup.BackupError) -> HTTPException:
     if isinstance(cause, backup.BackupDisabledError):
         code = status.HTTP_503_SERVICE_UNAVAILABLE
-    elif isinstance(cause, backup.BackupConflictError):
-        code = status.HTTP_409_CONFLICT
     elif isinstance(cause, backup.BackupNotFoundError):
         code = status.HTTP_404_NOT_FOUND
+    else:
+        code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    return HTTPException(code, str(cause))
+
+
+def _http_for_job(cause: jobs.JobError) -> HTTPException:
+    if isinstance(cause, jobs.JobConflictError):
+        code = status.HTTP_409_CONFLICT
+    elif isinstance(cause, jobs.JobNotFoundError):
+        code = status.HTTP_404_NOT_FOUND
+    elif isinstance(cause, jobs.JobUnavailableError):
+        code = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
         code = status.HTTP_500_INTERNAL_SERVER_ERROR
     return HTTPException(code, str(cause))
@@ -442,6 +455,7 @@ def delete_backup_schedule(database: str) -> dict[str, bool]:
 
 @app.post(
     "/api/backups/schedules/{database}/run",
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def run_backup_now(database: str) -> dict[str, object]:
@@ -453,10 +467,11 @@ def run_backup_now(database: str) -> dict[str, object]:
                 status.HTTP_404_NOT_FOUND,
                 f"No backup schedule configured for database '{database}'",
             )
-        result = backup.run_backup(database)
+        return backup.start_backup(database)
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
-    return {"key": result.key, "deduplicated": result.deduplicated}
+    except jobs.JobError as cause:
+        raise _http_for_job(cause) from cause
 
 
 @app.get(
@@ -472,6 +487,7 @@ def list_backup_databases() -> list[dict[str, object]]:
 
 @app.post(
     "/api/backups/restore",
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def restore_backup(req: RestoreRequest) -> dict[str, object]:
@@ -481,17 +497,34 @@ def restore_backup(req: RestoreRequest) -> dict[str, object]:
     except backup.BackupError as cause:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(cause)) from cause
     try:
-        key = backup.restore_backup(database, req.key)
+        return backup.start_restore(database, req.key)
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
+    except jobs.JobError as cause:
+        raise _http_for_job(cause) from cause
+
+
+@app.get(
+    "/api/backups/jobs",
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
+)
+def list_backup_jobs(
+    database: str | None = None, active: bool = False
+) -> list[dict[str, object]]:
+    if database is not None:
+        database = _check_backup_database(database)
+    return jobs.manager.list_jobs(database=database, active_only=active)
+
+
+@app.get(
+    "/api/backups/jobs/{job_id}",
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
+)
+def get_backup_job(job_id: str) -> dict[str, object]:
     try:
-        pgbouncer.sync()
-    except Exception as cause:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Restore completed, but PgBouncer sync failed: {cause}",
-        ) from cause
-    return {"ok": True, "database": database, "key": key}
+        return jobs.manager.get(job_id)
+    except jobs.JobError as cause:
+        raise _http_for_job(cause) from cause
 
 
 @app.get(
