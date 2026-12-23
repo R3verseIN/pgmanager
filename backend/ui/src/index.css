@@ -13,12 +13,58 @@
 }
 
 @layer base {
+  html {
+    color-scheme: dark;
+  }
+
   body {
     @apply bg-ink font-sans text-[16px] leading-relaxed text-zinc-100 antialiased;
   }
 
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.24);
+    background-clip: padding-box;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   ::selection {
     background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    transition: grid-template-columns 180ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .app-shell[data-collapsed="true"] {
+    grid-template-columns: 64px minmax(0, 1fr);
   }
 }
 
@@ -84,7 +130,9 @@
   .anim-fade-in,
   .anim-drawer-in,
   .anim-dialog-in,
-  .anim-toast-in {
+  .anim-toast-in,
+  .app-shell {
     animation: none;
+    transition: none;
   }
 }
