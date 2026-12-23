@@ -12,9 +12,29 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg2 import sql
-from pydantic import BaseModel, Field
 
 from . import accounts, backup, config, db, jobs, pgbouncer, ratelimit, tables
+from .models import (
+    AppConfig,
+    BackupConfig,
+    BackupDatabase,
+    BackupDatabaseSummary,
+    BackupJob,
+    BackupScheduleRequest,
+    CreateDatabaseRequest,
+    CreateUserRequest,
+    Database,
+    DatabaseTables,
+    ErrorResponse,
+    LoginRequest,
+    ManagedUser,
+    OkResponse,
+    ResetPasswordRequest,
+    RestoreRequest,
+    SavedBackupSchedule,
+    SetAccessRequest,
+    TablePreview,
+)
 SESSION_COOKIE = "pgmanager_session"
 SESSION_TTL_SECONDS = 12 * 60 * 60
 _sessions: dict[str, float] = {}
@@ -38,7 +58,22 @@ async def lifespan(_: FastAPI):
         jobs.manager.shutdown()
 
 
-app = FastAPI(title="pgmanager", docs_url=None, redoc_url=None, lifespan=lifespan)
+app = FastAPI(
+    title="pgmanager",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponse},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_504_GATEWAY_TIMEOUT: {"model": ErrorResponse},
+    },
+)
 
 
 @app.middleware("http")
@@ -82,13 +117,8 @@ def require_session(request: Request) -> str:
     return token
 
 
-class LoginRequest(BaseModel):
-    username: str
-    password: str
-
-
-@app.post("/api/auth/login")
-def login(req: LoginRequest, request: Request, response: Response) -> dict[str, bool]:
+@app.post("/api/auth/login", operation_id="login", tags=["auth"])
+def login(req: LoginRequest, request: Request, response: Response) -> OkResponse:
     username_valid = secrets.compare_digest(req.username, config.PANEL_USERNAME)
     password_valid = secrets.compare_digest(req.password, config.PANEL_PASSWORD)
     if not (username_valid and password_valid):
@@ -108,15 +138,15 @@ def login(req: LoginRequest, request: Request, response: Response) -> dict[str, 
         samesite="strict",
         secure=request.url.scheme == "https",
     )
-    return {"ok": True}
+    return OkResponse(ok=True)
 
 
-@app.post("/api/auth/logout")
+@app.post("/api/auth/logout", operation_id="logout", tags=["auth"])
 def logout(
     request: Request,
     response: Response,
     token: str = Depends(require_session),
-) -> dict[str, bool]:
+) -> OkResponse:
     _sessions.pop(token, None)
     response.delete_cookie(
         SESSION_COOKIE,
@@ -125,12 +155,17 @@ def logout(
         samesite="strict",
         secure=request.url.scheme == "https",
     )
-    return {"ok": True}
+    return OkResponse(ok=True)
 
 
-@app.get("/api/auth/session", dependencies=[Depends(require_session)])
-def session() -> dict[str, bool]:
-    return {"ok": True}
+@app.get(
+    "/api/auth/session",
+    operation_id="getSession",
+    tags=["auth"],
+    dependencies=[Depends(require_session)],
+)
+def session() -> OkResponse:
+    return OkResponse(ok=True)
 
 
 def check_name(value: str, label: str = "name") -> str:
@@ -139,39 +174,31 @@ def check_name(value: str, label: str = "name") -> str:
     return value
 
 
-class DatabaseRequest(BaseModel):
-    name: str
-
-
-class UserRequest(BaseModel):
-    username: str
-    password: str
-    database: str
-    account_type: Literal["full", "app", "readonly"]
-
-
-class AccountTypeRequest(BaseModel):
-    account_type: Literal["full", "app", "readonly"]
-
-
-class PasswordRequest(BaseModel):
-    password: str
-
-
-@app.get("/api/databases", dependencies=[Depends(require_session)])
-def list_databases() -> list[dict[str, str]]:
+@app.get(
+    "/api/databases",
+    operation_id="listDatabases",
+    tags=["databases"],
+    dependencies=[Depends(require_session)],
+)
+def list_databases() -> list[Database]:
     rows = db.run(
         "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
     )
     return [
-        {"name": name}
+        Database(name=name)
         for (name,) in rows
         if name not in config.PROTECTED_DATABASES
     ]
 
 
-@app.post("/api/databases", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_session)])
-def create_database(req: DatabaseRequest) -> dict[str, str]:
+@app.post(
+    "/api/databases",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createDatabase",
+    tags=["databases"],
+    dependencies=[Depends(require_session)],
+)
+def create_database(req: CreateDatabaseRequest) -> Database:
     name = check_name(req.name, "database name")
     if name in config.PROTECTED_DATABASES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database name is reserved")
@@ -180,11 +207,16 @@ def create_database(req: DatabaseRequest) -> dict[str, str]:
 
     db.run(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     pgbouncer.sync()
-    return {"name": name}
+    return Database(name=name)
 
 
-@app.delete("/api/databases/{name}", dependencies=[Depends(require_session)])
-def delete_database(name: str) -> dict[str, bool]:
+@app.delete(
+    "/api/databases/{name}",
+    operation_id="deleteDatabase",
+    tags=["databases"],
+    dependencies=[Depends(require_session)],
+)
+def delete_database(name: str) -> OkResponse:
     name = check_name(name, "database name")
     if name in config.PROTECTED_DATABASES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database is protected")
@@ -208,23 +240,38 @@ def delete_database(name: str) -> dict[str, bool]:
     if users:
         db.run("DELETE FROM managed_users WHERE database_name = %s", (name,))
     pgbouncer.sync()
-    return {"ok": True}
+    return OkResponse(ok=True)
 
 
-@app.get("/api/users", dependencies=[Depends(require_session)])
-def list_users() -> list[dict[str, str]]:
+@app.get(
+    "/api/users",
+    operation_id="listUsers",
+    tags=["users"],
+    dependencies=[Depends(require_session)],
+)
+def list_users() -> list[ManagedUser]:
     rows = db.run(
         "SELECT username, database_name, account_type FROM managed_users "
         "ORDER BY username"
     )
     return [
-        {"username": user, "database": database, "account_type": account_type}
+        ManagedUser(
+            username=user,
+            database=database,
+            account_type=account_type,
+        )
         for user, database, account_type in rows
     ]
 
 
-@app.post("/api/users", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_session)])
-def create_user(req: UserRequest) -> dict[str, str]:
+@app.post(
+    "/api/users",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="createUser",
+    tags=["users"],
+    dependencies=[Depends(require_session)],
+)
+def create_user(req: CreateUserRequest) -> ManagedUser:
     username = check_name(req.username, "username")
     database = check_name(req.database, "database name")
     if database in config.PROTECTED_DATABASES:
@@ -270,15 +317,20 @@ def create_user(req: UserRequest) -> dict[str, str]:
         (username, database, req.account_type),
     )
     pgbouncer.sync()
-    return {
-        "username": username,
-        "database": database,
-        "account_type": req.account_type,
-    }
+    return ManagedUser(
+        username=username,
+        database=database,
+        account_type=req.account_type,
+    )
 
 
-@app.patch("/api/users/{username}/password", dependencies=[Depends(require_session)])
-def reset_user_password(username: str, req: PasswordRequest) -> dict[str, bool]:
+@app.patch(
+    "/api/users/{username}/password",
+    operation_id="resetUserPassword",
+    tags=["users"],
+    dependencies=[Depends(require_session)],
+)
+def reset_user_password(username: str, req: ResetPasswordRequest) -> OkResponse:
     username = check_name(username, "username")
     if not req.password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password is required")
@@ -291,13 +343,18 @@ def reset_user_password(username: str, req: PasswordRequest) -> dict[str, bool]:
             role, sql.Literal(req.password)
         )
     )
-    return {"ok": True}
+    return OkResponse(ok=True)
 
 
-@app.patch("/api/users/{username}/access", dependencies=[Depends(require_session)])
+@app.patch(
+    "/api/users/{username}/access",
+    operation_id="setFullAccess",
+    tags=["users"],
+    dependencies=[Depends(require_session)],
+)
 def set_full_access(
-    username: str, req: AccountTypeRequest
-) -> dict[str, str]:
+    username: str, req: SetAccessRequest
+) -> ManagedUser:
     username = check_name(username, "username")
     if req.account_type != "full":
         raise HTTPException(
@@ -326,15 +383,20 @@ def set_full_access(
             "UPDATE managed_users SET account_type = 'full' WHERE username = %s",
             (username,),
         )
-    return {
-        "username": username,
-        "database": database,
-        "account_type": "full",
-    }
+    return ManagedUser(
+        username=username,
+        database=database,
+        account_type="full",
+    )
 
 
-@app.delete("/api/users/{username}", dependencies=[Depends(require_session)])
-def delete_user(username: str) -> dict[str, bool]:
+@app.delete(
+    "/api/users/{username}",
+    operation_id="deleteUser",
+    tags=["users"],
+    dependencies=[Depends(require_session)],
+)
+def delete_user(username: str) -> OkResponse:
     username = check_name(username, "username")
     row = db.run(
         "SELECT database_name, account_type FROM managed_users WHERE username = %s",
@@ -354,17 +416,7 @@ def delete_user(username: str) -> dict[str, bool]:
     db.run(sql.SQL("DROP ROLE IF EXISTS {}").format(role))
     db.run("DELETE FROM managed_users WHERE username = %s", (username,))
     pgbouncer.sync()
-    return {"ok": True}
-
-
-class BackupScheduleRequest(BaseModel):
-    interval_minutes: int = Field(ge=1)
-    keep: int = Field(ge=1)
-
-
-class RestoreRequest(BaseModel):
-    database: str
-    key: str
+    return OkResponse(ok=True)
 
 
 def _http_for_backup(cause: backup.BackupError) -> HTTPException:
@@ -421,8 +473,13 @@ def _http_for_table(cause: tables.TableError) -> HTTPException:
     return HTTPException(code, str(cause))
 
 
-@app.get("/api/databases/{name}/tables", dependencies=[Depends(require_session)])
-def list_database_tables(name: str) -> dict[str, object]:
+@app.get(
+    "/api/databases/{name}/tables",
+    operation_id="listDatabaseTables",
+    tags=["tables"],
+    dependencies=[Depends(require_session)],
+)
+def list_database_tables(name: str) -> DatabaseTables:
     database = _check_database(name)
     _require_database_exists(database)
     try:
@@ -431,10 +488,15 @@ def list_database_tables(name: str) -> dict[str, object]:
         raise _http_for_table(cause) from cause
 
 
-@app.get("/api/databases/{name}/table", dependencies=[Depends(require_session)])
+@app.get(
+    "/api/databases/{name}/table",
+    operation_id="previewDatabaseTable",
+    tags=["tables"],
+    dependencies=[Depends(require_session)],
+)
 def preview_database_table(
     name: str, schema: str, table: str
-) -> dict[str, object]:
+) -> TablePreview:
     database = _check_database(name)
     _require_database_exists(database)
     try:
@@ -443,35 +505,46 @@ def preview_database_table(
         raise _http_for_table(cause) from cause
 
 
-@app.get("/api/backups/config", dependencies=[Depends(require_session)])
-def backup_config() -> dict[str, object]:
+@app.get(
+    "/api/backups/config",
+    operation_id="getBackupConfig",
+    tags=["backups"],
+    dependencies=[Depends(require_session)],
+)
+def backup_config() -> BackupConfig:
     if not config.BACKUP_ENABLED:
-        return {"enabled": False, "schedules": {}}
+        return BackupConfig(enabled=False, schedules={})
     try:
-        return {"enabled": True, "schedules": backup.get_schedules()}
+        return BackupConfig(enabled=True, schedules=backup.get_schedules())
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
 
 
 @app.put(
     "/api/backups/schedules/{database}",
+    operation_id="saveBackupSchedule",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def save_backup_schedule(database: str, req: BackupScheduleRequest) -> dict[str, object]:
+def save_backup_schedule(
+    database: str, req: BackupScheduleRequest
+) -> SavedBackupSchedule:
     database = _check_database(database)
     _require_database_exists(database)
     try:
         entry = backup.save_schedule(database, req.interval_minutes, req.keep)
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
-    return {"database": database, **entry}
+    return SavedBackupSchedule(database=database, **entry)
 
 
 @app.delete(
     "/api/backups/schedules/{database}",
+    operation_id="deleteBackupSchedule",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def delete_backup_schedule(database: str) -> dict[str, bool]:
+def delete_backup_schedule(database: str) -> OkResponse:
     database = _check_database(database)
     try:
         deleted = backup.delete_schedule(database)
@@ -482,15 +555,17 @@ def delete_backup_schedule(database: str) -> dict[str, bool]:
             status.HTTP_404_NOT_FOUND,
             f"No backup schedule configured for database '{database}'",
         )
-    return {"ok": True}
+    return OkResponse(ok=True)
 
 
 @app.post(
     "/api/backups/schedules/{database}/run",
     status_code=status.HTTP_202_ACCEPTED,
+    operation_id="runBackupNow",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def run_backup_now(database: str) -> dict[str, object]:
+def run_backup_now(database: str) -> BackupJob:
     database = _check_database(database)
     _require_database_exists(database)
     try:
@@ -499,7 +574,7 @@ def run_backup_now(database: str) -> dict[str, object]:
                 status.HTTP_404_NOT_FOUND,
                 f"No backup schedule configured for database '{database}'",
             )
-        return backup.start_backup(database)
+        return BackupJob.model_validate(backup.start_backup(database))
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
     except jobs.JobError as cause:
@@ -508,11 +583,16 @@ def run_backup_now(database: str) -> dict[str, object]:
 
 @app.get(
     "/api/backups",
+    operation_id="listBackupDatabases",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def list_backup_databases() -> list[dict[str, object]]:
+def list_backup_databases() -> list[BackupDatabaseSummary]:
     try:
-        return backup.list_backup_databases()
+        return [
+            BackupDatabaseSummary.model_validate(item)
+            for item in backup.list_backup_databases()
+        ]
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
 
@@ -520,16 +600,18 @@ def list_backup_databases() -> list[dict[str, object]]:
 @app.post(
     "/api/backups/restore",
     status_code=status.HTTP_202_ACCEPTED,
+    operation_id="restoreBackup",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def restore_backup(req: RestoreRequest) -> dict[str, object]:
+def restore_backup(req: RestoreRequest) -> BackupJob:
     database = _check_database(req.database)
     try:
         backup.validate_backup_key(database, req.key)
     except backup.BackupError as cause:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(cause)) from cause
     try:
-        return backup.start_restore(database, req.key)
+        return BackupJob.model_validate(backup.start_restore(database, req.key))
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
     except jobs.JobError as cause:
@@ -538,54 +620,65 @@ def restore_backup(req: RestoreRequest) -> dict[str, object]:
 
 @app.get(
     "/api/backups/jobs",
+    operation_id="listBackupJobs",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
 def list_backup_jobs(
     database: str | None = None, active: bool = False
-) -> list[dict[str, object]]:
+) -> list[BackupJob]:
     if database is not None:
         database = _check_database(database)
-    return jobs.manager.list_jobs(database=database, active_only=active)
+    return [
+        BackupJob.model_validate(job)
+        for job in jobs.manager.list_jobs(database=database, active_only=active)
+    ]
 
 
 @app.get(
     "/api/backups/jobs/{job_id}",
+    operation_id="getBackupJob",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def get_backup_job(job_id: str) -> dict[str, object]:
+def get_backup_job(job_id: str) -> BackupJob:
     try:
-        return jobs.manager.get(job_id)
+        return BackupJob.model_validate(jobs.manager.get(job_id))
     except jobs.JobError as cause:
         raise _http_for_job(cause) from cause
 
 
 @app.get(
     "/api/backups/{database}",
+    operation_id="listDatabaseBackups",
+    tags=["backups"],
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def list_database_backups(database: str) -> dict[str, object]:
+def list_database_backups(database: str) -> BackupDatabase:
     database = _check_database(database)
     try:
-        return backup.list_database_backups(database)
+        return BackupDatabase.model_validate(
+            backup.list_database_backups(database)
+        )
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
 
 
 @app.get("/health", include_in_schema=False)
-def health() -> dict[str, bool]:
-    return {"ok": True}
+def health() -> OkResponse:
+    return OkResponse(ok=True)
 
 
-@app.get("/api/config")
-def public_config() -> dict[str, object]:
-    return {
-        "enable_lan": config.ENABLE_LAN,
-        "enable_internal": config.ENABLE_INTERNAL,
-        "enable_cloudflared": config.ENABLE_CLOUDFLARED,
-        "enable_network": config.ENABLE_NETWORK,
-        "cloudflared_host": config.PGMANAGER_HOST,
-        "backup_enabled": config.BACKUP_ENABLED,
-    }
+@app.get("/api/config", operation_id="getConfig", tags=["config"])
+def public_config() -> AppConfig:
+    return AppConfig(
+        enable_lan=config.ENABLE_LAN,
+        enable_internal=config.ENABLE_INTERNAL,
+        enable_cloudflared=config.ENABLE_CLOUDFLARED,
+        enable_network=config.ENABLE_NETWORK,
+        cloudflared_host=config.PGMANAGER_HOST,
+        backup_enabled=config.BACKUP_ENABLED,
+    )
 
 
 app.mount(

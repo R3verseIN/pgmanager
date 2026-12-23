@@ -9,6 +9,13 @@ import psycopg2
 from psycopg2 import sql
 
 from . import db
+from .models import (
+    DatabaseSchema,
+    DatabaseTable,
+    DatabaseTables,
+    TableColumn,
+    TablePreview,
+)
 
 PREVIEW_ROWS = 100
 MAX_CELL_CHARS = 500
@@ -56,17 +63,14 @@ def _read_cursor(database: str) -> Iterator[Any]:
         conn.close()
 
 
-def _estimate(value: object) -> int | None:
+def _estimate(value: float | None) -> int | None:
     if value is None:
         return None
-    try:
-        estimate = int(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
+    estimate = int(value)
     return estimate if estimate >= 0 else None
 
 
-def list_tables(database: str) -> dict[str, object]:
+def list_tables(database: str) -> DatabaseTables:
     """List ordinary and partitioned tables in non-system schemas."""
     with _read_cursor(database) as cur:
         cur.execute(
@@ -86,28 +90,24 @@ def list_tables(database: str) -> dict[str, object]:
         )
         rows = cur.fetchall()
 
-    schemas: list[dict[str, object]] = []
-    current: dict[str, object] | None = None
-    current_name: str | None = None
+    schemas: list[DatabaseSchema] = []
+    current: DatabaseSchema | None = None
     for schema_name, table_name, relkind, reltuples, column_count in rows:
-        if current is None or schema_name != current_name:
-            current = {"name": schema_name, "tables": []}
-            current_name = schema_name
+        if current is None or schema_name != current.name:
+            current = DatabaseSchema(name=schema_name, tables=[])
             schemas.append(current)
-        tables = current["tables"]
-        assert isinstance(tables, list)
-        tables.append(
-            {
-                "name": table_name,
-                "kind": _KINDS.get(relkind, "table"),
-                "estimated_rows": _estimate(reltuples),
-                "column_count": int(column_count),
-            }
+        current.tables.append(
+            DatabaseTable(
+                name=table_name,
+                kind=_KINDS[relkind],
+                estimated_rows=_estimate(reltuples),
+                column_count=int(column_count),
+            )
         )
-    return {"schemas": schemas}
+    return DatabaseTables(schemas=schemas)
 
 
-def preview_table(database: str, schema: str, table: str) -> dict[str, object]:
+def preview_table(database: str, schema: str, table: str) -> TablePreview:
     """Return the first PREVIEW_ROWS rows of a table, read-only."""
     with _read_cursor(database) as cur:
         cur.execute(
@@ -184,16 +184,16 @@ def preview_table(database: str, schema: str, table: str) -> dict[str, object]:
                     row.append(text)
                 result_rows.append(row)
 
-    return {
-        "schema": schema,
-        "table": table,
-        "kind": _KINDS.get(relkind, "table"),
-        "estimated_rows": _estimate(reltuples),
-        "columns": [
-            {"name": column_name, "type": type_name}
+    return TablePreview(
+        schema_name=schema,
+        table=table,
+        kind=_KINDS[relkind],
+        estimated_rows=_estimate(reltuples),
+        columns=[
+            TableColumn(name=column_name, type=type_name)
             for column_name, type_name in columns
         ],
-        "rows": result_rows,
-        "has_more": has_more,
-        "truncated": truncated,
-    }
+        rows=result_rows,
+        has_more=has_more,
+        truncated=truncated,
+    )

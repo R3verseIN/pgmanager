@@ -45,6 +45,10 @@ Creating an account validates names, creates a login role, grants `CONNECT` on t
 
 The database **Data** tab lists ordinary and partitioned tables in non-system schemas from `pg_class`/`pg_namespace`. A preview opens the target database through the internal connection in a read-only transaction with a 5-second `statement_timeout`, resolves the requested schema/table from the catalog, and quotes identifiers with `psycopg2.sql.Identifier`. It returns at most 100 rows (`LIMIT 101` detects whether more exist), casts values to text, truncates long cells, and never runs `COUNT(*)`, `OFFSET`, arbitrary SQL, or server-side search. System databases remain protected, and all routes require the panel session.
 
+## API schema and client
+
+Pydantic models in `backend/models.py` are the request/response contract. FastAPI validates route responses with them; `scripts/export-openapi.py` exports `backend/ui/openapi.json` offline (`/openapi.json` is not served), and Orval generates the TypeScript Fetch client and models from that file. The frontend calls the generated functions directly.
+
 ## PgBouncer
 
 `pgbouncer.ini` uses a wildcard database entry (`* = host=db port=5432`). Authentication is `auth_type = hba` with an `auth_query` calling `pgbouncer_get_user()`, which reads live password hashes from `pg_authid`. The app writes one allow-all rule per managed user and sends `RELOAD` over a TLS admin connection.

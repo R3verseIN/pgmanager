@@ -1,0 +1,166 @@
+"""Pydantic request and response models for the HTTP API."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+AccountType = Literal["full", "app", "readonly"]
+TableKind = Literal["table", "partitioned table"]
+BackupJobKind = Literal["backup", "restore"]
+BackupJobStatus = Literal["queued", "running", "succeeded", "failed"]
+
+
+class OkResponse(BaseModel):
+    ok: bool
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class Database(BaseModel):
+    name: str
+
+
+class CreateDatabaseRequest(BaseModel):
+    name: str
+
+
+class ManagedUser(BaseModel):
+    username: str
+    database: str
+    account_type: AccountType
+
+
+class CreateUserRequest(BaseModel):
+    username: str
+    password: str
+    database: str
+    account_type: AccountType
+
+
+class ResetPasswordRequest(BaseModel):
+    password: str
+
+
+class SetAccessRequest(BaseModel):
+    account_type: AccountType
+
+
+class AppConfig(BaseModel):
+    enable_lan: bool
+    enable_internal: bool
+    enable_cloudflared: bool
+    enable_network: bool
+    cloudflared_host: str
+    backup_enabled: bool
+
+
+class DatabaseTable(BaseModel):
+    name: str
+    kind: TableKind
+    estimated_rows: int | None
+    column_count: int
+
+
+class DatabaseSchema(BaseModel):
+    name: str
+    tables: list[DatabaseTable]
+
+
+class DatabaseTables(BaseModel):
+    schemas: list[DatabaseSchema]
+
+
+class TableColumn(BaseModel):
+    name: str
+    type: str
+
+
+class TablePreview(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    schema_name: str = Field(alias="schema")
+    table: str
+    kind: TableKind
+    estimated_rows: int | None
+    columns: list[TableColumn]
+    rows: list[list[str | None]]
+    has_more: bool
+    truncated: bool
+
+
+class BackupSchedule(BaseModel):
+    interval_minutes: int
+    keep: int
+    last_run_at: str | None
+    last_attempt_at: str | None
+    last_status: str | None
+    last_error: str | None
+
+
+class BackupConfig(BaseModel):
+    enabled: bool
+    schedules: dict[str, BackupSchedule]
+
+
+class SavedBackupSchedule(BackupSchedule):
+    database: str
+
+
+class BackupScheduleRequest(BaseModel):
+    interval_minutes: int = Field(ge=1)
+    keep: int = Field(ge=1)
+
+
+class BackupJobResult(BaseModel):
+    key: str | None = None
+    sha256: str | None = None
+    deduplicated: bool | None = None
+
+
+class BackupJob(BaseModel):
+    id: str
+    kind: BackupJobKind
+    database: str
+    status: BackupJobStatus
+    phase: str
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    processed_bytes: int
+    total_bytes: int | None
+    error: str | None
+    result: BackupJobResult | None
+
+
+class BackupObject(BaseModel):
+    key: str
+    filename: str
+    sha256: str
+    size_bytes: int
+    created_at: str
+
+
+class BackupDatabaseSummary(BaseModel):
+    database: str
+    backup_count: int
+    latest_backup_at: str
+    total_size_bytes: int
+
+
+class BackupDatabase(BaseModel):
+    database: str
+    backups: list[BackupObject]
+
+
+class RestoreRequest(BaseModel):
+    database: str
+    key: str

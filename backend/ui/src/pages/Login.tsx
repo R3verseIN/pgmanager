@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { CircleAlert } from "lucide-react";
 
-import { messageOf } from "../api";
+import { messageOf } from "../lib/errors";
 import Field from "../components/Field";
 import { useAuth } from "../lib/auth";
 import { btnPrimary, inputClass } from "../lib/ui";

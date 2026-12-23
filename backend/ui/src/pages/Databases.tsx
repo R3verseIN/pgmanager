@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight, Database, Plus, Search, Trash2, UserPlus } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
-import { messageOf } from "../api";
+import { messageOf } from "../lib/errors";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CreateDrawer from "../components/CreateDrawer";
 import EmptyState from "../components/EmptyState";

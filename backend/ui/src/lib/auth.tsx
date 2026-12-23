@@ -12,14 +12,14 @@ import {
   getSession,
   login as apiLogin,
   logout as apiLogout,
-  type Credentials,
-} from "../api";
+} from "../api/generated";
+import type { LoginRequest } from "../api/generated.schemas";
 
 type AuthStatus = "loading" | "anonymous" | "authenticated";
 
 interface AuthValue {
   status: AuthStatus;
-  login: (credentials: Credentials) => Promise<void>;
+  login: (credentials: LoginRequest) => Promise<void>;
   logout: () => Promise<void>;
   expire: () => void;
 }
@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (credentials: Credentials) => {
+  const login = useCallback(async (credentials: LoginRequest) => {
     await apiLogin(credentials);
     setStatus("authenticated");
   }, []);

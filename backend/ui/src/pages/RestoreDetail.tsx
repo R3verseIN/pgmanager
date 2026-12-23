@@ -9,14 +9,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import {
   getBackupConfig,
-  isUnauthorized,
   listDatabaseBackups,
-  messageOf,
   restoreBackup,
-  type BackupDatabase,
-  type BackupJob,
-  type BackupObject,
-} from "../api";
+} from "../api/generated";
+import type {
+  BackupDatabase,
+  BackupJob,
+  BackupObject,
+} from "../api/generated.schemas";
 import BackupDisabledNotice from "../components/BackupDisabledNotice";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ErrorState from "../components/ErrorState";
@@ -24,6 +24,7 @@ import JobProgress from "../components/JobProgress";
 import { SkeletonRows } from "../components/Skeleton";
 import { useToast } from "../components/Toast";
 import { useAuth } from "../lib/auth";
+import { isUnauthorized, messageOf } from "../lib/errors";
 import { useBackupJob } from "../lib/useBackupJob";
 import { useData } from "../lib/data";
 import { backupCountLabel, formatBytes, formatDateTime } from "../lib/text";
@@ -92,7 +93,7 @@ export default function RestoreDetail() {
     if (pending === null || busy || restoreJob.active) return;
     setBusy(true);
     try {
-      const job = await restoreBackup(name, pending.key);
+      const job = await restoreBackup({ database: name, key: pending.key });
       setPending(null);
       restoreJob.startJob(job);
     } catch (cause) {

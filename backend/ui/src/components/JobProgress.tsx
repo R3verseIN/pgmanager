@@ -1,6 +1,6 @@
 import { CircleAlert, LoaderCircle } from "lucide-react";
 
-import type { BackupJob } from "../api";
+import type { BackupJob } from "../api/generated.schemas";
 import { formatBytes } from "../lib/text";
 
 const PHASE_LABELS: Record<string, string> = {

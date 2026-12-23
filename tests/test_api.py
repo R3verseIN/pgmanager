@@ -407,7 +407,11 @@ def test_restore_returns_job_result(authed_client, monkeypatch):
     assert response.status_code == 202
     finished = _wait_job(authed_client, response.json()["id"])
     assert finished["status"] == "succeeded"
-    assert finished["result"] == {"key": key}
+    assert finished["result"] == {
+        "key": key,
+        "sha256": None,
+        "deduplicated": None,
+    }
 
 
 def test_job_not_found_returns_404(authed_client, monkeypatch):

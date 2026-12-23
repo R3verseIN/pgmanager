@@ -4,17 +4,16 @@ import { Link } from "react-router-dom";
 
 import {
   getBackupConfig,
-  isUnauthorized,
   listBackupDatabases,
-  messageOf,
-  type BackupDatabaseSummary,
-} from "../api";
+} from "../api/generated";
+import type { BackupDatabaseSummary } from "../api/generated.schemas";
 import BackupDisabledNotice from "../components/BackupDisabledNotice";
 import EmptyState from "../components/EmptyState";
 import ErrorState from "../components/ErrorState";
 import PageHeader from "../components/PageHeader";
 import { SkeletonRows } from "../components/Skeleton";
 import { useAuth } from "../lib/auth";
+import { isUnauthorized, messageOf } from "../lib/errors";
 import { backupCountLabel, formatDateTime } from "../lib/text";
 import { btnSecondary, cardClass } from "../lib/ui";
 

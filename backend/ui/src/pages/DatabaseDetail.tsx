@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import { messageOf } from "../api";
+import { messageOf } from "../lib/errors";
 import AccountRow from "../components/AccountRow";
 import BackupSection from "../components/BackupSection";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -34,7 +34,7 @@ import { useData } from "../lib/data";
 import { accountCountLabel } from "../lib/text";
 import { btnGhost, btnPrimary, cardClass, btnDangerOutline } from "../lib/ui";
 import { useCreateDrawer } from "../lib/useCreateDrawer";
-import type { ManagedUser } from "../api";
+import type { ManagedUser } from "../api/generated.schemas";
 
 const TAB_IDS = ["connection", "accounts", "data", "backup", "danger"] as const;
 type TabId = (typeof TAB_IDS)[number];

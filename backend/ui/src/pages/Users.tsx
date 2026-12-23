@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { ChevronDown, Plus, Search } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
-import { type ManagedUser, messageOf } from "../api";
+import type { ManagedUser } from "../api/generated.schemas";
+import { messageOf } from "../lib/errors";
 import AccountRow from "../components/AccountRow";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CreateDrawer from "../components/CreateDrawer";

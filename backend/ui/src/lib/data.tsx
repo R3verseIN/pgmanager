@@ -13,17 +13,18 @@ import {
   createUser as apiCreateUser,
   deleteDatabase as apiDeleteDatabase,
   deleteUser as apiDeleteUser,
-  isUnauthorized,
   listDatabases,
   listUsers,
-  messageOf,
   resetUserPassword as apiResetUserPassword,
   setFullAccess as apiSetFullAccess,
-  type Database,
-  type ManagedUser,
-  type NewUser,
-} from "../api";
+} from "../api/generated";
+import type {
+  CreateUserRequest,
+  Database,
+  ManagedUser,
+} from "../api/generated.schemas";
 import { useAuth } from "./auth";
+import { isUnauthorized, messageOf } from "./errors";
 
 interface DataValue {
   databases: Database[] | null;
@@ -33,7 +34,7 @@ interface DataValue {
   refresh: () => Promise<void>;
   createDatabase: (name: string) => Promise<void>;
   deleteDatabase: (name: string) => Promise<void>;
-  createUser: (user: NewUser) => Promise<void>;
+  createUser: (user: CreateUserRequest) => Promise<void>;
   resetUserPassword: (username: string, password: string) => Promise<void>;
   deleteUser: (username: string) => Promise<void>;
   setFullAccess: (username: string) => Promise<void>;
@@ -78,7 +79,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const mutate = useCallback(
-    async (operation: () => Promise<void>) => {
+    async (operation: () => Promise<unknown>) => {
       try {
         await operation();
         await refresh();
@@ -92,7 +93,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const createDatabase = useCallback(
     async (name: string) => {
-      await mutate(() => apiCreateDatabase(name));
+      await mutate(() => apiCreateDatabase({ name }));
     },
     [mutate],
   );
@@ -105,7 +106,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   );
 
   const createUser = useCallback(
-    async (user: NewUser) => {
+    async (user: CreateUserRequest) => {
       await mutate(() => apiCreateUser(user));
     },
     [mutate],
@@ -113,7 +114,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const resetUserPassword = useCallback(
     async (username: string, password: string) => {
-      await mutate(() => apiResetUserPassword(username, password));
+      await mutate(() => apiResetUserPassword(username, { password }));
     },
     [mutate],
   );
@@ -127,7 +128,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const setFullAccess = useCallback(
     async (username: string) => {
-      await mutate(() => apiSetFullAccess(username));
+      await mutate(() =>
+        apiSetFullAccess(username, { account_type: "full" }),
+      );
     },
     [mutate],
   );

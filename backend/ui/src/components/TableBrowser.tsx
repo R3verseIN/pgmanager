@@ -3,17 +3,18 @@ import { RefreshCw, Search, Table2 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
 import {
-  isUnauthorized,
   listDatabaseTables,
-  messageOf,
   previewDatabaseTable,
-  type DatabaseTables,
-  type TablePreview,
-} from "../api";
+} from "../api/generated";
+import type {
+  DatabaseTables,
+  TablePreview,
+} from "../api/generated.schemas";
 import ErrorState from "./ErrorState";
 import EmptyState from "./EmptyState";
 import { SkeletonRows } from "./Skeleton";
 import { useAuth } from "../lib/auth";
+import { isUnauthorized, messageOf } from "../lib/errors";
 import { cardClass, iconBtn, inputClass } from "../lib/ui";
 
 function formatEstimate(value: number): string {
@@ -104,7 +105,10 @@ export default function TableBrowser({ database }: TableBrowserProps) {
     setPreview(null);
     setPreviewLoading(true);
     setPreviewError(null);
-    previewDatabaseTable(database, selectedSchema, selectedTable)
+    previewDatabaseTable(database, {
+      schema: selectedSchema,
+      table: selectedTable,
+    })
       .then((next) => {
         if (previewRequestRef.current === requestId) {
           setPreview(next);

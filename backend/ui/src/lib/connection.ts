@@ -1,4 +1,4 @@
-import type { AppConfig } from "../api";
+import type { AppConfig } from "../api/generated.schemas";
 
 export interface ConnectionEndpoint {
   label: string;

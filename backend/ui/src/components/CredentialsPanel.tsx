@@ -1,6 +1,6 @@
 import { CheckCircle2, Copy, TriangleAlert } from "lucide-react";
 
-import { messageOf } from "../api";
+import { messageOf } from "../lib/errors";
 import type { AccountCredentials } from "../lib/account";
 import { copyText } from "../lib/clipboard";
 import {

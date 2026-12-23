@@ -121,7 +121,7 @@ def test_list_tables_groups_schemas_and_estimates(fake_db):
 
     result = tables.list_tables("appdb")
 
-    assert result == {
+    assert result.model_dump() == {
         "schemas": [
             {
                 "name": "app",
@@ -189,18 +189,19 @@ def test_preview_truncates_cells_and_quotes_identifiers(fake_db):
 
     result = tables.preview_table("appdb", 'we"ird schema', "order")
 
-    assert result["schema"] == 'we"ird schema'
-    assert result["table"] == "order"
-    assert result["kind"] == "table"
-    assert result["estimated_rows"] == 250
-    assert result["columns"] == [
+    data = result.model_dump(by_alias=True)
+    assert data["schema"] == 'we"ird schema'
+    assert data["table"] == "order"
+    assert data["kind"] == "table"
+    assert data["estimated_rows"] == 250
+    assert data["columns"] == [
         {"name": "id", "type": "integer"},
         {"name": "body", "type": "text"},
         {"name": "note", "type": "text"},
     ]
-    assert result["has_more"] is True
-    assert result["truncated"] is True
-    result_rows = result["rows"]
+    assert data["has_more"] is True
+    assert data["truncated"] is True
+    result_rows = data["rows"]
     assert isinstance(result_rows, list)
     assert len(result_rows) == 100
     assert result_rows[0][0] == "1"
@@ -229,7 +230,7 @@ def test_preview_reports_no_more_rows_without_truncation(fake_db):
 
     connection = fake_db(handler)
 
-    result = tables.preview_table("appdb", "public", "events")
+    result = tables.preview_table("appdb", "public", "events").model_dump(by_alias=True)
 
     assert result["kind"] == "partitioned table"
     assert result["rows"] == [["1"], ["2"]]
@@ -251,7 +252,7 @@ def test_preview_handles_zero_column_table(fake_db):
 
     connection = fake_db(handler)
 
-    result = tables.preview_table("appdb", "public", "empty")
+    result = tables.preview_table("appdb", "public", "empty").model_dump(by_alias=True)
 
     assert result["columns"] == []
     assert result["rows"] == []

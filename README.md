@@ -201,6 +201,16 @@ make test        # local tests, no Docker
 make test-e2e    # full stack in Docker
 ```
 
+### API client
+
+The backend's Pydantic models define the OpenAPI schema; the frontend client is generated from it.
+
+```bash
+make api
+```
+
+This runs `scripts/export-openapi.py` and Orval, updating `backend/ui/openapi.json`, `backend/ui/src/api/generated.ts`, and `backend/ui/src/api/generated.schemas.ts`. UI code imports those generated functions and types directly; do not edit the generated files by hand.
+
 ## License
 
 [MIT](LICENSE)

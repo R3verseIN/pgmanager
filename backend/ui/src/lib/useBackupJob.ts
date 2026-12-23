@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   getBackupJob,
-  HttpError,
-  isUnauthorized,
   listBackupJobs,
-  messageOf,
-  type BackupJob,
-  type BackupJobKind,
-} from "../api";
+} from "../api/generated";
+import type {
+  BackupJob,
+  BackupJobKind,
+} from "../api/generated.schemas";
+import { isNotFound, isUnauthorized, messageOf } from "./errors";
 
 interface UseBackupJobOptions {
   onSettled: (job: BackupJob) => void | Promise<void>;
@@ -44,7 +44,7 @@ export function useBackupJob(
     setTrackedId(null);
     let cancelled = false;
     setLoadingActive(true);
-    listBackupJobs(database, true)
+    listBackupJobs({ database, active: true })
       .then((jobs) => {
         if (cancelled || startedLocallyRef.current) return;
         const active = jobs.find((item) => item.kind === kind);
@@ -100,7 +100,7 @@ export function useBackupJob(
           onUnauthorizedRef.current();
           return;
         }
-        if (cause instanceof HttpError && cause.status === 404) {
+        if (isNotFound(cause)) {
           setTrackedId(null);
           setPollError(messageOf(cause));
           return;

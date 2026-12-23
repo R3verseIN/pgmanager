@@ -2,7 +2,8 @@ import { Copy, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { messageOf, type ManagedUser } from "../api";
+import { messageOf } from "../lib/errors";
+import type { ManagedUser } from "../api/generated.schemas";
 import { copyText } from "../lib/clipboard";
 import {
   buildConnectionString,

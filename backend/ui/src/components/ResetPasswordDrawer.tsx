@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { ManagedUser } from "../api";
+import type { ManagedUser } from "../api/generated.schemas";
 import type { AccountCredentials } from "../lib/account";
 import CredentialsPanel from "./CredentialsPanel";
 import Drawer from "./Drawer";

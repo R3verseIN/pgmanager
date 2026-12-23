@@ -8,7 +8,8 @@ import {
   KeyRound,
 } from "lucide-react";
 
-import { messageOf, type AccountType } from "../../api";
+import type { CreateUserRequestAccountType } from "../../api/generated.schemas";
+import { messageOf } from "../../lib/errors";
 import type { AccountCredentials } from "../../lib/account";
 import { useData } from "../../lib/data";
 import { generatePassword } from "../../lib/password";
@@ -48,7 +49,8 @@ export default function CreateUserForm({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [database, setDatabase] = useState(presetDatabase ?? "");
-  const [accountType, setAccountType] = useState<AccountType>("full");
+  const [accountType, setAccountType] =
+    useState<CreateUserRequestAccountType>("full");
   const [showPassword, setShowPassword] = useState(false);
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -254,7 +256,9 @@ export default function CreateUserForm({
             <select
               id="user-type"
               value={accountType}
-              onChange={(event) => setAccountType(event.target.value as AccountType)}
+              onChange={(event) =>
+                setAccountType(event.target.value as CreateUserRequestAccountType)
+              }
               disabled={busy}
               className={selectClass}
             >

@@ -4,15 +4,16 @@ import { DatabaseBackup, Play, Save, Trash2 } from "lucide-react";
 import {
   deleteBackupSchedule,
   getBackupConfig,
-  isUnauthorized,
-  messageOf,
   runBackupNow,
   saveBackupSchedule,
-  type BackupConfig,
-  type BackupJob,
-  type BackupSchedule,
-} from "../api";
+} from "../api/generated";
+import type {
+  BackupConfig,
+  BackupJob,
+  BackupSchedule,
+} from "../api/generated.schemas";
 import { useAuth } from "../lib/auth";
+import { isUnauthorized, messageOf } from "../lib/errors";
 import { useBackupJob } from "../lib/useBackupJob";
 import { formatDateTime } from "../lib/text";
 import { btnGhost, btnPrimary, btnSecondary, cardClass, inputClass } from "../lib/ui";
@@ -99,8 +100,7 @@ export default function BackupSection({ database }: { database: string }) {
     try {
       const { database: _savedDatabase, ...entry } = await saveBackupSchedule(
         database,
-        interval,
-        keep,
+        { interval_minutes: interval, keep },
       );
       setConfig((current) =>
         current === null

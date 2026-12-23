@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { CircleAlert, Eye, EyeOff, KeyRound } from "lucide-react";
 
-import { messageOf } from "../../api";
+import { messageOf } from "../../lib/errors";
 import type { AccountCredentials } from "../../lib/account";
 import { useData } from "../../lib/data";
 import { generatePassword } from "../../lib/password";
