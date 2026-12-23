@@ -105,7 +105,8 @@ Account passwords are not stored. Copy the full connection string right after cr
 ## Backups and restore
 
 - Enable with the four `S3_*` variables; leave them empty to disable. A partial set is a startup error.
-- Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are `pg_dump` custom-format objects at `<database>/<database>-<timestamp>.dump`; nothing is stored locally.
+- Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are deterministic plain-SQL `pg_dump` archives compressed with gzip at `<database>/<database>-<timestamp>-<sha256>.sql.gz`. The dump is written to a temporary local file during the run and deleted afterwards; only the compressed archive is kept in S3.
+- Each backup's SHA-256 is part of its key. If a new dump matches the latest backup, the upload is skipped and no duplicate object is created.
 - The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Open a database from that list to see its backups and restore one; restore creates the database if missing, or drops and recreates it if present.
 - Deleting a database keeps its backups and schedule.
 

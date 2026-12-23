@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
+import zlib
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,10 +24,25 @@ from . import accounts, config, db
 logger = logging.getLogger(__name__)
 
 SCHEDULER_INTERVAL_SECONDS = 60
+BACKUP_SUFFIX = ".sql.gz"
+BACKUP_RESTRICT_KEY = "pgmanager"
+_HASH_CHUNK_SIZE = 1024 * 1024
+_BACKUP_FILENAME_RE = re.compile(
+    r"^(?P<database>[A-Za-z_][A-Za-z0-9_-]*)-"
+    r"(?P<timestamp>\d{8}T\d{12}Z)-"
+    r"(?P<sha256>[0-9a-f]{64})\.sql\.gz$"
+)
 
 
 class BackupError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class BackupResult:
+    key: str
+    sha256: str
+    deduplicated: bool
 
 
 class BackupDisabledError(BackupError):
@@ -246,12 +266,51 @@ def _list_objects(client, prefix: str | None = None) -> list[dict]:
     return contents
 
 
-def _upload_dump(database: str, key: str) -> None:
-    client = _s3_client()
+def _parse_backup_filename(filename: str) -> tuple[str, str] | None:
+    match = _BACKUP_FILENAME_RE.fullmatch(filename)
+    if match is None:
+        return None
+    return match.group("database"), match.group("sha256")
+
+
+def _backup_key_parts(key: str) -> tuple[str, str] | None:
+    database, separator, filename = key.partition("/")
+    if not separator or not config.NAME_RE.match(database):
+        return None
+    parsed = _parse_backup_filename(filename)
+    if parsed is None or parsed[0] != database:
+        return None
+    return parsed
+
+
+def validate_backup_key(database: str, key: str) -> str:
+    _validate_database_name(database)
+    prefix = f"{database}/"
+    if not isinstance(key, str) or not key.startswith(prefix):
+        raise BackupError(f"Invalid backup key for database '{database}': {key!r}")
+    filename = key[len(prefix) :]
+    if "/" in filename or "\\" in filename:
+        raise BackupError(f"Invalid backup key for database '{database}': {key!r}")
+    parsed = _parse_backup_filename(filename)
+    if parsed is None or parsed[0] != database:
+        raise BackupError(f"Invalid backup key for database '{database}': {key!r}")
+    return parsed[1]
+
+
+def _dump_to_temp(database: str) -> tuple[Path, str]:
+    tmp_path: Path | None = None
     with tempfile.TemporaryFile() as stderr_file:
         try:
             proc = subprocess.Popen(
-                ["pg_dump", *_pg_base_args(), "-Fc", f"--dbname={database}"],
+                [
+                    "pg_dump",
+                    *_pg_base_args(),
+                    "--format=plain",
+                    "--no-owner",
+                    "--no-privileges",
+                    f"--restrict-key={BACKUP_RESTRICT_KEY}",
+                    f"--dbname={database}",
+                ],
                 stdout=subprocess.PIPE,
                 stderr=stderr_file,
                 env=_pg_env(),
@@ -259,31 +318,84 @@ def _upload_dump(database: str, key: str) -> None:
         except OSError as cause:
             raise BackupError(f"Cannot start pg_dump for '{database}': {cause}") from cause
         assert proc.stdout is not None
+        hasher = hashlib.sha256()
+        size = 0
         try:
-            client.upload_fileobj(proc.stdout, config.S3_BUCKET, key)
-        except Exception as cause:
-            proc.kill()
-            proc.wait()
-            stderr_file.seek(0)
-            detail = stderr_file.read().decode(errors="replace").strip()
-            message = f"S3 upload failed for backup of '{database}': {cause}"
-            if detail:
-                message += f"; pg_dump said: {_shorten(detail)}"
-            raise BackupError(message) from cause
-        return_code = proc.wait()
+            with tempfile.NamedTemporaryFile(
+                prefix="pgmanager-backup-", suffix=BACKUP_SUFFIX, delete=False
+            ) as tmp:
+                tmp_path = Path(tmp.name)
+                with gzip.GzipFile(fileobj=tmp, mode="wb", mtime=0) as compressed:
+                    while True:
+                        chunk = proc.stdout.read(_HASH_CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        hasher.update(chunk)
+                        size += len(chunk)
+                        compressed.write(chunk)
+            return_code = proc.wait()
+        except BaseException:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            raise
+        proc.stdout.close()
+
         if return_code != 0:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
             stderr_file.seek(0)
             detail = stderr_file.read().decode(errors="replace").strip()
             raise BackupError(
-                f"pg_dump failed for '{database}' (exit {return_code}): {_shorten(detail)}"
+                f"pg_dump failed for '{database}' (exit {return_code}): "
+                f"{_shorten(detail)}"
             )
+        if size == 0 or tmp_path is None:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            raise BackupError(f"pg_dump produced an empty dump for '{database}'")
+        return tmp_path, hasher.hexdigest()
+
+
+def _upload_backup(database: str, key: str, path: Path) -> None:
+    client = _s3_client()
+    try:
+        with path.open("rb") as fileobj:
+            client.upload_fileobj(
+                fileobj,
+                config.S3_BUCKET,
+                key,
+                ExtraArgs={"ContentType": "application/gzip"},
+            )
+    except Exception as cause:
+        raise BackupError(
+            f"S3 upload failed for backup of '{database}': {cause}"
+        ) from cause
+
+
+def _latest_backup(database: str) -> dict[str, object] | None:
+    try:
+        contents = _list_objects(_s3_client(), prefix=f"{database}/")
+    except Exception as cause:
+        raise BackupError(
+            f"Listing backups for '{database}' in S3 failed: {cause}"
+        ) from cause
+    backups = _group_backups(contents).get(database, [])
+    return backups[0] if backups else None
 
 
 def _prune_old_backups(database: str, keep: int) -> None:
     client = _s3_client()
     contents = _list_objects(client, prefix=f"{database}/")
     keys = sorted(
-        (obj["Key"] for obj in contents if obj["Key"].endswith(".dump")),
+        (
+            obj["Key"]
+            for obj in contents
+            if _backup_key_parts(obj.get("Key", "")) is not None
+        ),
         reverse=True,
     )
     stale = keys[keep:]
@@ -305,16 +417,17 @@ def _prune_old_backups(database: str, keep: int) -> None:
             )
 
 
-def _run_pg_restore(database: str, path: Path) -> None:
+def _run_sql_restore(database: str, path: Path) -> None:
     with tempfile.TemporaryFile() as stderr_file:
         proc = subprocess.run(
             [
-                "pg_restore",
+                "psql",
                 *_pg_base_args(),
-                "--no-owner",
-                "--no-privileges",
-                "--exit-on-error",
+                "--no-psqlrc",
+                "--quiet",
+                "--set=ON_ERROR_STOP=1",
                 f"--dbname={database}",
+                "--file",
                 str(path),
             ],
             stdout=subprocess.PIPE,
@@ -325,13 +438,18 @@ def _run_pg_restore(database: str, path: Path) -> None:
             stderr_file.seek(0)
             detail = stderr_file.read().decode(errors="replace").strip()
             raise BackupError(
-                f"pg_restore failed for '{database}' (exit {proc.returncode}); "
+                f"psql restore failed for '{database}' (exit {proc.returncode}); "
                 "the database was recreated and may be empty or partially restored"
                 + (f": {_shorten(detail)}" if detail else "")
             )
 
 
-def run_backup(database: str) -> str:
+def _record_backup_failure(database: str, error: BackupError) -> None:
+    _record_attempt(database, succeeded=False, error=str(error), when=_now())
+    logger.error("Backup failed for %s: %s", database, error)
+
+
+def run_backup(database: str) -> BackupResult:
     require_enabled()
     _validate_database_name(database)
     lock = _operation_lock(database)
@@ -339,6 +457,7 @@ def run_backup(database: str) -> str:
         raise BackupConflictError(
             f"A backup or restore is already running for database '{database}'"
         )
+    tmp_path: Path | None = None
     try:
         with _config_lock:
             entry = _read_schedules_locked().get(database)
@@ -347,38 +466,79 @@ def run_backup(database: str) -> str:
                 f"No backup schedule configured for database '{database}'"
             )
         started = _now()
-        key = (
-            f"{database}/{database}-"
-            f"{started.strftime('%Y%m%dT%H%M%S%fZ')}.dump"
-        )
         try:
-            _upload_dump(database, key)
+            tmp_path, sha256 = _dump_to_temp(database)
         except BackupError as cause:
-            _record_attempt(database, succeeded=False, error=str(cause), when=_now())
-            logger.error("Backup failed for %s: %s", database, cause)
+            _record_backup_failure(database, cause)
             raise
         except Exception as cause:
             error = BackupError(f"Backup failed for '{database}': {cause}")
-            _record_attempt(database, succeeded=False, error=str(error), when=_now())
-            logger.error("Backup failed for %s: %s", database, error)
+            _record_backup_failure(database, error)
             raise error from cause
 
-        completed = _now()
         try:
-            _prune_old_backups(database, int(entry["keep"]))
-        except Exception as cause:
-            message = (
-                f"Backup uploaded to s3://{config.S3_BUCKET}/{key}, but removing "
-                f"old backups of '{database}' failed: {cause}"
-            )
-            _record_attempt(database, succeeded=False, error=message, when=completed)
-            logger.error(message)
-            raise BackupError(message) from cause
+            try:
+                latest = _latest_backup(database)
+            except Exception as cause:
+                error = BackupError(
+                    f"Checking existing backups for '{database}' failed: {cause}"
+                )
+                _record_backup_failure(database, error)
+                raise error from cause
 
-        _record_attempt(database, succeeded=True, error=None, when=completed)
-        logger.info("Backup uploaded to s3://%s/%s", config.S3_BUCKET, key)
-        return key
+            if latest is not None and latest["sha256"] == sha256:
+                completed = _now()
+                _record_attempt(
+                    database, succeeded=True, error=None, when=completed
+                )
+                existing_key = str(latest["key"])
+                logger.info(
+                    "Backup for %s unchanged; skipped upload (matches s3://%s/%s)",
+                    database,
+                    config.S3_BUCKET,
+                    existing_key,
+                )
+                return BackupResult(
+                    key=existing_key, sha256=sha256, deduplicated=True
+                )
+
+            key = (
+                f"{database}/{database}-"
+                f"{started.strftime('%Y%m%dT%H%M%S%fZ')}-{sha256}{BACKUP_SUFFIX}"
+            )
+            try:
+                _upload_backup(database, key, tmp_path)
+            except BackupError as cause:
+                _record_backup_failure(database, cause)
+                raise
+            except Exception as cause:
+                error = BackupError(
+                    f"Backup failed for '{database}': {cause}"
+                )
+                _record_backup_failure(database, error)
+                raise error from cause
+
+            completed = _now()
+            try:
+                _prune_old_backups(database, int(entry["keep"]))
+            except Exception as cause:
+                message = (
+                    f"Backup uploaded to s3://{config.S3_BUCKET}/{key}, but removing "
+                    f"old backups of '{database}' failed: {cause}"
+                )
+                error = BackupError(message)
+                _record_backup_failure(database, error)
+                raise error from cause
+
+            _record_attempt(database, succeeded=True, error=None, when=completed)
+            logger.info("Backup uploaded to s3://%s/%s", config.S3_BUCKET, key)
+            return BackupResult(key=key, sha256=sha256, deduplicated=False)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+            tmp_path = None
     finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
         lock.release()
 
 
@@ -386,18 +546,17 @@ def _group_backups(contents: list[dict]) -> dict[str, list[dict[str, object]]]:
     groups: dict[str, list[dict[str, object]]] = {}
     for obj in contents:
         key = obj.get("Key", "")
-        database, separator, filename = key.partition("/")
-        if (
-            not separator
-            or not config.NAME_RE.match(database)
-            or not key.endswith(".dump")
-        ):
+        parts = _backup_key_parts(key)
+        if parts is None:
             continue
+        database, sha256 = parts
+        filename = key.partition("/")[2]
         created = obj.get("LastModified")
         groups.setdefault(database, []).append(
             {
                 "key": key,
-                "filename": filename.rsplit("/", 1)[-1],
+                "filename": filename,
+                "sha256": sha256,
                 "size_bytes": int(obj.get("Size", 0)),
                 "created_at": _iso(created) if isinstance(created, datetime) else str(created or ""),
             }
@@ -441,34 +600,13 @@ def list_database_backups(database: str) -> dict[str, object]:
     return {"database": database, "backups": backups}
 
 
-def restore_backup(database: str, key: str) -> str:
-    require_enabled()
-    _validate_database_name(database)
-    if (
-        not key.startswith(f"{database}/")
-        or not key.endswith(".dump")
-        or ".." in Path(key).parts
-        or Path(key).name in ("", ".dump")
-    ):
-        raise BackupError(f"Invalid backup key for database '{database}': {key!r}")
-    lock = _operation_lock(database)
-    if not lock.acquire(blocking=False):
-        raise BackupConflictError(
-            f"A backup or restore is already running for database '{database}'"
-        )
-    tmp_path: Path | None = None
+def _download_and_verify_backup(key: str, expected_sha256: str) -> Path:
+    client = _s3_client()
+    tmp_sql: Path | None = None
+    body = None
     try:
-        client = _s3_client()
         try:
-            tmp = tempfile.NamedTemporaryFile(
-                prefix="pgmanager-restore-", suffix=".dump", delete=False
-            )
-        except OSError as cause:
-            raise BackupError(f"Cannot create restore temp file: {cause}") from cause
-        tmp_path = Path(tmp.name)
-        try:
-            with tmp:
-                client.download_fileobj(config.S3_BUCKET, key, tmp)
+            response = client.get_object(Bucket=config.S3_BUCKET, Key=key)
         except ClientError as cause:
             code = cause.response.get("Error", {}).get("Code", "")
             if code in ("NoSuchKey", "404"):
@@ -480,9 +618,78 @@ def restore_backup(database: str, key: str) -> str:
             raise BackupError(
                 f"Downloading backup {key} from S3 failed: {cause}"
             ) from cause
-        if tmp_path.stat().st_size == 0:
-            raise BackupError(f"Downloaded backup is empty: {key}")
+        body = response.get("Body")
+        if body is None:
+            raise BackupError(f"Downloading backup {key} from S3 failed: empty response")
 
+        try:
+            sql_file = tempfile.NamedTemporaryFile(
+                prefix="pgmanager-restore-", suffix=".sql", delete=False
+            )
+        except OSError as cause:
+            raise BackupError(
+                f"Cannot create restore temp file: {cause}"
+            ) from cause
+        tmp_sql = Path(sql_file.name)
+        hasher = hashlib.sha256()
+        size = 0
+        try:
+            with sql_file, gzip.GzipFile(fileobj=body, mode="rb") as decompressed:
+                while True:
+                    try:
+                        chunk = decompressed.read(_HASH_CHUNK_SIZE)
+                    except (OSError, EOFError, zlib.error) as cause:
+                        raise BackupError(
+                            f"Downloaded backup is not a valid gzip archive: {key}: "
+                            f"{cause}"
+                        ) from cause
+                    except Exception as cause:
+                        raise BackupError(
+                            f"Reading backup {key} from S3 failed: {cause}"
+                        ) from cause
+                    if not chunk:
+                        break
+                    hasher.update(chunk)
+                    size += len(chunk)
+                    try:
+                        sql_file.write(chunk)
+                    except OSError as cause:
+                        raise BackupError(
+                            f"Cannot write restore temp file: {cause}"
+                        ) from cause
+        except BaseException:
+            tmp_sql.unlink(missing_ok=True)
+            raise
+        if size == 0:
+            tmp_sql.unlink(missing_ok=True)
+            raise BackupError(f"Downloaded backup is empty: {key}")
+        actual_sha256 = hasher.hexdigest()
+        if actual_sha256 != expected_sha256:
+            tmp_sql.unlink(missing_ok=True)
+            raise BackupError(
+                f"Backup integrity check failed for '{key}': expected sha256 "
+                f"{expected_sha256}, got {actual_sha256}"
+            )
+        return tmp_sql
+    finally:
+        if body is not None:
+            try:
+                body.close()
+            except Exception:
+                pass
+
+
+def restore_backup(database: str, key: str) -> str:
+    require_enabled()
+    expected_sha256 = validate_backup_key(database, key)
+    lock = _operation_lock(database)
+    if not lock.acquire(blocking=False):
+        raise BackupConflictError(
+            f"A backup or restore is already running for database '{database}'"
+        )
+    tmp_path: Path | None = None
+    try:
+        tmp_path = _download_and_verify_backup(key, expected_sha256)
         try:
             exists = db.run(
                 "SELECT 1 FROM pg_database WHERE datname = %s AND datistemplate = false",
@@ -498,7 +705,7 @@ def restore_backup(database: str, key: str) -> str:
                 )
                 db.run(sql.SQL("DROP DATABASE {}").format(sql.Identifier(database)))
             db.run(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
-            _run_pg_restore(database, tmp_path)
+            _run_sql_restore(database, tmp_path)
             accounts.regrant_after_restore(database)
         except BackupError:
             raise

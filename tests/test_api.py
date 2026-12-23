@@ -197,20 +197,25 @@ def test_reset_password_success(authed_client, monkeypatch):
     assert any("ALTER ROLE" in t and "new-secret" in t for t, _ in calls)
 
 
+_APP_HASH_A = "a" * 64
+_APP_HASH_B = "b" * 64
+_OTHER_HASH = "c" * 64
+
+
 def _fake_s3_backups() -> list[dict]:
     return [
         {
-            "Key": "appdb/appdb-20261220T183900Z.dump",
+            "Key": f"appdb/appdb-20261220T183900000000Z-{_APP_HASH_A}.sql.gz",
             "Size": 100,
             "LastModified": datetime(2026, 12, 20, 18, 39, tzinfo=timezone.utc),
         },
         {
-            "Key": "appdb/appdb-20261219T183900Z.dump",
+            "Key": f"appdb/appdb-20261219T183900000000Z-{_APP_HASH_B}.sql.gz",
             "Size": 50,
             "LastModified": datetime(2026, 12, 19, 18, 39, tzinfo=timezone.utc),
         },
         {
-            "Key": "other/other-20261220T170000Z.dump",
+            "Key": f"other/other-20261220T170000000000Z-{_OTHER_HASH}.sql.gz",
             "Size": 30,
             "LastModified": datetime(2026, 12, 20, 17, 0, tzinfo=timezone.utc),
         },
@@ -268,8 +273,12 @@ def test_database_backups_uses_database_prefix(authed_client, monkeypatch):
     body = response.json()
     assert body["database"] == "appdb"
     assert [item["filename"] for item in body["backups"]] == [
-        "appdb-20261220T183900Z.dump",
-        "appdb-20261219T183900Z.dump",
+        f"appdb-20261220T183900000000Z-{_APP_HASH_A}.sql.gz",
+        f"appdb-20261219T183900000000Z-{_APP_HASH_B}.sql.gz",
+    ]
+    assert [item["sha256"] for item in body["backups"]] == [
+        _APP_HASH_A,
+        _APP_HASH_B,
     ]
 
 
@@ -302,6 +311,43 @@ def test_backups_disabled(authed_client, monkeypatch):
     response = authed_client.get("/api/backups")
 
     assert response.status_code == 503
+
+
+def test_run_backup_reports_deduplicated(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(backup, "get_schedules", lambda: {"appdb": {"keep": 2}})
+    monkeypatch.setattr(db, "run", lambda *args, **kwargs: [("1",)])
+    monkeypatch.setattr(
+        backup,
+        "run_backup",
+        lambda database: backup.BackupResult(
+            key=f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz",
+            sha256="a" * 64,
+            deduplicated=True,
+        ),
+    )
+
+    response = authed_client.post("/api/backups/schedules/appdb/run")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "key": f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz",
+        "deduplicated": True,
+    }
+
+
+def test_restore_rejects_legacy_backup_key(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+
+    response = authed_client.post(
+        "/api/backups/restore",
+        json={
+            "database": "appdb",
+            "key": "appdb/appdb-20261220T183900Z.dump",
+        },
+    )
+
+    assert response.status_code == 400
 
 
 @pytest.mark.parametrize(

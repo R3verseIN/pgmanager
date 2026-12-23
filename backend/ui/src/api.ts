@@ -181,8 +181,10 @@ export function deleteBackupSchedule(database: string): Promise<void> {
   );
 }
 
-export function runBackupNow(database: string): Promise<{ key: string }> {
-  return request<{ key: string }>(
+export function runBackupNow(
+  database: string,
+): Promise<{ key: string; deduplicated: boolean }> {
+  return request<{ key: string; deduplicated: boolean }>(
     `/api/backups/schedules/${encodeURIComponent(database)}/run`,
     { method: "POST" },
   );
@@ -191,6 +193,7 @@ export function runBackupNow(database: string): Promise<{ key: string }> {
 export interface BackupObject {
   key: string;
   filename: string;
+  sha256: string;
   size_bytes: number;
   created_at: string;
 }

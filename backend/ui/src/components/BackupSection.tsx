@@ -116,8 +116,12 @@ export default function BackupSection({ database }: { database: string }) {
     if (busy !== null) return;
     setBusy("run");
     try {
-      const { key } = await runBackupNow(database);
-      toast.success(`Backup created: ${key.split("/").pop() ?? key}`);
+      const { key, deduplicated } = await runBackupNow(database);
+      if (deduplicated) {
+        toast.success("Database is unchanged; existing backup kept.");
+      } else {
+        toast.success(`Backup created: ${key.split("/").pop() ?? key}`);
+      }
       await load();
     } catch (cause) {
       if (isUnauthorized(cause)) expire();
@@ -253,7 +257,8 @@ export default function BackupSection({ database }: { database: string }) {
             </form>
 
             <p className="mt-5 text-[13px] leading-relaxed text-zinc-500">
-              Backups are stored only in S3. Restores are available from the
+              Backups are stored in S3. Scheduled runs skip the upload when the
+              database content is unchanged. Restores are available from the
               Restore page, even if this database no longer exists.
             </p>
           </>

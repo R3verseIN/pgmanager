@@ -444,7 +444,7 @@ def delete_backup_schedule(database: str) -> dict[str, bool]:
     "/api/backups/schedules/{database}/run",
     dependencies=[Depends(require_session), Depends(require_backup_enabled)],
 )
-def run_backup_now(database: str) -> dict[str, str]:
+def run_backup_now(database: str) -> dict[str, object]:
     database = _check_backup_database(database)
     _require_backup_database_exists(database)
     try:
@@ -453,10 +453,10 @@ def run_backup_now(database: str) -> dict[str, str]:
                 status.HTTP_404_NOT_FOUND,
                 f"No backup schedule configured for database '{database}'",
             )
-        key = backup.run_backup(database)
+        result = backup.run_backup(database)
     except backup.BackupError as cause:
         raise _http_for_backup(cause) from cause
-    return {"key": key}
+    return {"key": result.key, "deduplicated": result.deduplicated}
 
 
 @app.get(
@@ -476,11 +476,10 @@ def list_backup_databases() -> list[dict[str, object]]:
 )
 def restore_backup(req: RestoreRequest) -> dict[str, object]:
     database = _check_backup_database(req.database)
-    if not req.key.startswith(f"{database}/") or not req.key.endswith(".dump"):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Invalid backup key for database '{database}'",
-        )
+    try:
+        backup.validate_backup_key(database, req.key)
+    except backup.BackupError as cause:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(cause)) from cause
     try:
         key = backup.restore_backup(database, req.key)
     except backup.BackupError as cause:
