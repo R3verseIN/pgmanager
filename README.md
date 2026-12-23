@@ -18,7 +18,7 @@
 - **Back up** a database to S3 on a UI-set schedule, and **restore** from S3 even if the database no longer exists.
 - The panel is protected by one account from `.env` using a cookie-based session login.
 - Everything is TLS: the panel is HTTPS and PostgreSQL connections are encrypted to PgBouncer.
-- Three independent access paths — LAN, Cloudflare Tunnel, and a shared Docker network — each switchable on/off in `.env`.
+- Four independent access paths — LAN, internal only (localhost), Cloudflare Tunnel, and a shared Docker network — each switchable on/off in `.env`.
 
 There are no roles, no SQL console, no data browser, and no settings screens. Just the operations you need.
 
@@ -42,7 +42,8 @@ username=admin
 password=change-me
 
 # Optional Compose services — Compose reads this directly from .env.
-# Combine any of: lan, cloudflared. Empty = neither.
+# Combine any of: lan, internal, cloudflared. Empty = none.
+# lan and internal are mutually exclusive (both publish host port 8081).
 COMPOSE_PROFILES=lan
 
 # Network: true = external "pgmanager" network others can join;
@@ -68,7 +69,7 @@ S3_ENDPOINT_URL=
 
 | Port | Service | Purpose |
 |------|---------|---------|
-| `8081` | haproxy | HTTPS panel + PostgreSQL (when `lan` is in `COMPOSE_PROFILES`) |
+| `8081` | haproxy | HTTPS panel + PostgreSQL (when `lan` or `internal` is in `COMPOSE_PROFILES`; `lan` binds all interfaces, `internal` binds `127.0.0.1` only) |
 
 HAProxy inspects the first bytes of each connection: a TLS ClientHello goes to the app on internal `8080`, PostgreSQL packets go to PgBouncer on internal `6432`. The `db` container has no published port.
 
@@ -77,6 +78,7 @@ HAProxy inspects the first bytes of each connection: a TLS ClientHello goes to t
 The panel shows a connection string for **every enabled access path**:
 
 - **LAN** — `postgresql://USER:PASS@<host>:8081/DB?sslmode=require`
+- **Internal only** — `postgresql://USER:PASS@localhost:8081/DB?sslmode=require` (reachable only from the host)
 - **Cloudflare Tunnel** — uses `PGMANAGER_HOST` from `.env`
 - **Docker network** — `postgresql://USER:PASS@pgbouncer:6432/DB?sslmode=require` from another container on the `pgmanager` network
 
@@ -99,6 +101,19 @@ psql "postgresql://USER:PASS@127.0.0.1:5432/DB?sslmode=require"
 ```
 
 Set `PGMANAGER_HOST=127.0.0.1:5432` so copied connection strings match the local proxy. The tunnel token is server-side only — clients never receive it. Clients need egress on 80/443. Serverless platforms (Vercel, etc.) cannot run `cloudflared` and need Hyperdrive or a public IP instead.
+
+### Internal only (localhost)
+
+With `internal` in `COMPOSE_PROFILES`, HAProxy is published only on `127.0.0.1:8081` — never on LAN interfaces. The panel is at `https://localhost:8081` and applications on the same host connect with:
+
+```text
+postgresql://USER:PASS@localhost:8081/DB?sslmode=require
+```
+
+To reach it from another machine, forward the port privately instead of exposing it to the LAN:
+
+- **SSH tunnel** — `ssh -L 8081:localhost:8081 user@server`, then use `localhost:8081` on the client.
+- **Tailscale** — run `tailscale serve --bg --tcp=8081 tcp://127.0.0.1:8081` on the server, then connect from any device in your tailnet. See [`docs/tailscale.md`](docs/tailscale.md) for what Tailscale and Tailscale Serve are and the full steps.
 
 Account passwords are not stored. Copy the full connection string right after creating or resetting an account.
 
@@ -126,7 +141,7 @@ Browser ──TLS───────┐
 App client ──PG─────┘              └─PG────────▶ PgBouncer :6432 ──▶ db :5432
 ```
 
-- **haproxy** — the optional LAN port. Sniffs the first bytes and routes TLS to the app, PostgreSQL to PgBouncer.
+- **haproxy** — the optional published port. Sniffs the first bytes and routes TLS to the app, PostgreSQL to PgBouncer.
 - **app** — Python/FastAPI serving the React UI over HTTPS. Talks directly to `db` over the private network because `CREATE DATABASE` / `CREATE ROLE` cannot run through PgBouncer.
 - **pgbouncer** — TLS-required connection pooling with `scram-sha-256` and an `auth_query` reading live role hashes.
 - **db** — PostgreSQL 17, private network only.

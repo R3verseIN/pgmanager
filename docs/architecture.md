@@ -16,11 +16,12 @@ The app connects to `db:5432` directly over the private Docker network. This is 
 
 ## Access paths (independent switches in `.env`)
 
-- **LAN** (`lan` in `COMPOSE_PROFILES`) — publish HAProxy on 8081.
+- **LAN** (`lan` in `COMPOSE_PROFILES`) — publish HAProxy on 8081 on all interfaces.
+- **Internal only** (`internal` in `COMPOSE_PROFILES`) — publish HAProxy on `127.0.0.1:8081` only. Reachable from the host; use an SSH tunnel or Tailscale Serve from other machines. Mutually exclusive with `lan`.
 - **Cloudflare Tunnel** (`cloudflared` in `COMPOSE_PROFILES`) — one tunnel, two hostnames: `panel.example.com` → HTTP `https://app:8080`, `db.example.com` → TCP `tcp://pgbouncer:6432`. Clients use `cloudflared access tcp` and use `PGMANAGER_HOST` in copied connection strings. No Cloudflare Access policy; the tunnel token is server-only.
 - **Docker network** (`NETWORK_EXTERNAL=true`) — external network `pgmanager` that other same-server projects can join to reach `pgbouncer:6432`.
 
-`.env` is the single source of truth: Compose reads `COMPOSE_PROFILES` and `NETWORK_EXTERNAL` directly from it. `scripts/validate-env.sh` (run by `make up`/`down`) only checks values — profiles must be `lan` and/or `cloudflared`, `NETWORK_EXTERNAL` must be exactly `true`/`false`, and the cloudflared profile requires both token and host. No defaults, no inference.
+`.env` is the single source of truth: Compose reads `COMPOSE_PROFILES` and `NETWORK_EXTERNAL` directly from it. `scripts/validate-env.sh` (run by `make up`/`down`) only checks values — profiles must be `lan`, `internal` and/or `cloudflared` (`lan` and `internal` cannot be combined), `NETWORK_EXTERNAL` must be exactly `true`/`false`, and the cloudflared profile requires both token and host. No defaults, no inference.
 
 ## Authentication
 

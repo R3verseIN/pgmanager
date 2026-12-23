@@ -515,6 +515,7 @@ def health() -> dict[str, bool]:
 def public_config() -> dict[str, object]:
     return {
         "enable_lan": config.ENABLE_LAN,
+        "enable_internal": config.ENABLE_INTERNAL,
         "enable_cloudflared": config.ENABLE_CLOUDFLARED,
         "enable_network": config.ENABLE_NETWORK,
         "cloudflared_host": config.PGMANAGER_HOST,

@@ -61,6 +61,19 @@ services:
       pgbouncer:
         condition: service_started
 
+  haproxy-internal:
+    build:
+      context: .
+      dockerfile: Dockerfile.haproxy
+    profiles: [internal]
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      app:
+        condition: service_started
+      pgbouncer:
+        condition: service_started
+
   cloudflared:
     image: cloudflare/cloudflared:latest
     command: tunnel run --token ${TUNNEL_TOKEN}

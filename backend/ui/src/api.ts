@@ -77,6 +77,7 @@ export function getSession(): Promise<{ ok: boolean }> {
 
 export interface AppConfig {
   enable_lan: boolean;
+  enable_internal: boolean;
   enable_cloudflared: boolean;
   enable_network: boolean;
   cloudflared_host: string | null;

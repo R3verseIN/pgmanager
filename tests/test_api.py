@@ -26,6 +26,7 @@ def test_config_exposes_enabled_paths(client):
     assert response.status_code == 200
     body = response.json()
     assert body["enable_lan"] is True
+    assert body["enable_internal"] is False
     assert body["enable_cloudflared"] is False
     assert body["enable_network"] is True
     assert body["cloudflared_host"] == ""

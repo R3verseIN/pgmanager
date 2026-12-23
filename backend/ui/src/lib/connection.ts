@@ -56,6 +56,17 @@ export function connectionEndpoints(): ConnectionEndpoint[] {
     });
   }
 
+  if (config.enable_internal) {
+    const { host, port } = browserEndpoint();
+    endpoints.push({
+      label: "Internal only",
+      host,
+      port,
+      authority: `${host}:${port}`,
+      note: "Bound to localhost only. Use an SSH tunnel or Tailscale Serve to reach it from another machine.",
+    });
+  }
+
   if (config.enable_cloudflared) {
     if (!config.cloudflared_host) {
       throw new Error("cloudflared profile is active but PGMANAGER_HOST is not configured");

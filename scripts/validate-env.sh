@@ -14,16 +14,26 @@ case "$NETWORK_EXTERNAL" in
     *) echo "validate-env: NETWORK_EXTERNAL must be exactly 'true' or 'false' (got '$NETWORK_EXTERNAL')" >&2; exit 1 ;;
 esac
 
-# Only lan and cloudflared are valid profile names.
+# Only lan, internal and cloudflared are valid profile names.
+# lan and internal both publish host port 8081, so they are mutually exclusive.
+HAS_LAN=0
+HAS_INTERNAL=0
 OLD_IFS=$IFS
 IFS=','
 for profile in $COMPOSE_PROFILES; do
     case "$profile" in
-        lan|cloudflared) ;;
+        lan) HAS_LAN=1 ;;
+        internal) HAS_INTERNAL=1 ;;
+        cloudflared) ;;
         *) echo "validate-env: unknown profile '$profile' in COMPOSE_PROFILES" >&2; exit 1 ;;
     esac
 done
 IFS=$OLD_IFS
+
+if [ "$HAS_LAN" -eq 1 ] && [ "$HAS_INTERNAL" -eq 1 ]; then
+    echo "validate-env: COMPOSE_PROFILES cannot include both lan and internal (both publish host port 8081)" >&2
+    exit 1
+fi
 
 # cloudflared active requires the token and a public host.
 case ",$COMPOSE_PROFILES," in

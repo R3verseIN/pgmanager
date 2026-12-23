@@ -40,12 +40,17 @@ PGUSER = required("PGUSER")
 PGDATABASE = required("PGDATABASE")
 
 # Compose-native profile list; the same .env value Compose uses to decide which
-# profiled services start. Only lan and cloudflared are valid.
+# profiled services start. Only lan, internal and cloudflared are valid.
 COMPOSE_PROFILES = required("COMPOSE_PROFILES")
 _profiles = {p.strip() for p in COMPOSE_PROFILES.split(",") if p.strip()}
-_invalid = _profiles - {"lan", "cloudflared"}
+_invalid = _profiles - {"lan", "internal", "cloudflared"}
 if _invalid:
     raise RuntimeError(f"COMPOSE_PROFILES contains unknown profiles: {sorted(_invalid)}")
+if "lan" in _profiles and "internal" in _profiles:
+    raise RuntimeError(
+        "COMPOSE_PROFILES cannot include both lan and internal "
+        "(both publish host port 8081)"
+    )
 
 # Network: external (name + external=true) or private (stack-scoped).
 NETWORK_EXTERNAL = boolean("NETWORK_EXTERNAL")
@@ -78,6 +83,7 @@ S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
 
 # Which access paths are enabled, derived from the same values Compose uses.
 ENABLE_LAN = "lan" in _profiles
+ENABLE_INTERNAL = "internal" in _profiles
 ENABLE_CLOUDFLARED = "cloudflared" in _profiles
 ENABLE_NETWORK = NETWORK_EXTERNAL
 
