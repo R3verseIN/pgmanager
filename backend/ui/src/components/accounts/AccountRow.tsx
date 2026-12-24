@@ -14,6 +14,7 @@ import { btnGhost, iconBtn, iconBtnDanger } from "../../lib/ui";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { useToast } from "../ui/Toast";
 
+import InlineCode from "../ui/InlineCode";
 const ACCOUNT_TYPE_LABELS = {
   full: "Full access",
   app: "App access",
@@ -142,9 +143,9 @@ export default function AccountRow({
           title="Make full access?"
           description={
             <>
-              <code className="font-mono text-zinc-200">{user.username}</code>{" "}
+              <InlineCode>{user.username}</InlineCode>{" "}
               will become the owner of{" "}
-              <code className="font-mono text-zinc-200">{user.database}</code>,
+              <InlineCode>{user.database}</InlineCode>,
               its tables and other objects. Ownership of existing objects moves
               to this account, and it can then create, alter and drop tables.
             </>

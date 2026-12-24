@@ -17,6 +17,7 @@ import { useData } from "../lib/data";
 import { btnPrimary, cardClass, inputClass, selectClass } from "../lib/ui";
 import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
+import InlineCode from "../components/ui/InlineCode";
 const ALL_DATABASES = "";
 
 export default function UsersPage() {
@@ -165,17 +166,17 @@ export default function UsersPage() {
           description={
             <>
               The login{" "}
-              <code className="font-mono text-zinc-200">
+              <InlineCode>
                 {pendingDelete.username}
-              </code>{" "}
+              </InlineCode>{" "}
               will be removed. Applications using it will lose access
               immediately.
               {pendingDelete.account_type === "full" && (
                 <>
                   {" "}This is the full-access account: ownership of{" "}
-                  <code className="font-mono text-zinc-200">
+                  <InlineCode>
                     {pendingDelete.database}
-                  </code>{" "}
+                  </InlineCode>{" "}
                   and its tables returns to pgmanager, and the account loses the
                   ability to create or change tables.
                 </>

@@ -1,8 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 
-import Overlay from "./Overlay";
 import { btnDangerSolid, btnSecondary, inputClass } from "../../lib/ui";
+import Dialog from "./Dialog";
+import InlineCode from "./InlineCode";
 
 interface ConfirmDialogProps {
   title: string;
@@ -28,19 +29,14 @@ export default function ConfirmDialog({
   const descriptionId = useId();
   const inputId = useId();
 
-  const close = () => {
-    if (!busy) onCancel();
-  };
-
   const canConfirm = !busy && (requireText === undefined || typed === requireText);
 
   return (
-    <Overlay
-      onClose={close}
+    <Dialog
       labelledBy={titleId}
       describedBy={descriptionId}
-      wrapperClassName="grid place-items-center overflow-y-auto p-4"
-      panelClassName="anim-dialog-in w-full max-w-[440px] rounded-xl border border-white/10 bg-panel p-6 shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+      busy={busy}
+      onClose={onCancel}
     >
       <div className="flex items-start gap-3.5">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-400/10 text-red-400">
@@ -53,18 +49,19 @@ export default function ConfirmDialog({
           >
             {title}
           </h2>
-          <div id={descriptionId} className="mt-1.5 text-[15px] leading-relaxed text-zinc-400">
+          <div
+            id={descriptionId}
+            className="mt-1.5 min-w-0 text-[15px] leading-relaxed text-zinc-400"
+          >
             {description}
           </div>
         </div>
       </div>
 
       {requireText !== undefined && (
-        <div className="mt-5">
+        <div className="mt-5 min-w-0">
           <label htmlFor={inputId} className="text-[15px] text-zinc-300">
-            Type{" "}
-            <code className="font-mono text-[15px] text-zinc-100">{requireText}</code>{" "}
-            to confirm
+            Type <InlineCode>{requireText}</InlineCode> to confirm
           </label>
           <input
             id={inputId}
@@ -88,7 +85,7 @@ export default function ConfirmDialog({
         <button
           type="button"
           className={btnSecondary}
-          onClick={close}
+          onClick={onCancel}
           disabled={busy}
         >
           Cancel
@@ -102,6 +99,6 @@ export default function ConfirmDialog({
           {busy ? "Working…" : confirmLabel}
         </button>
       </div>
-    </Overlay>
+    </Dialog>
   );
 }

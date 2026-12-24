@@ -88,7 +88,7 @@ function CertificateCard({ health }: { health: SystemHealth["certificate"] }) {
           )}
         </>
       ) : (
-        <p className="break-words text-red-300">{health.error ?? "Certificate unavailable"}</p>
+        <p className="text-red-300">{health.error ?? "Certificate unavailable"}</p>
       )}
     </HealthCard>
   );
@@ -181,7 +181,7 @@ export default function HealthPanel() {
               )}
               {health.s3.status === "disabled" && <p>S3 is not configured in .env.</p>}
               {health.s3.status === "error" && (
-                <p className="break-words text-red-300">{health.s3.error}</p>
+                <p className="text-red-300">{health.s3.error}</p>
               )}
             </HealthCard>
 
@@ -213,7 +213,7 @@ export default function HealthPanel() {
               )}
               {health.backups.status === "disabled" && <p>Backups are disabled.</p>}
               {health.backups.status === "error" && (
-                <p className="break-words text-red-300">{health.backups.error}</p>
+                <p className="text-red-300">{health.backups.error}</p>
               )}
             </HealthCard>
 
@@ -236,7 +236,7 @@ export default function HealthPanel() {
               icon={<DatabaseBackup size={15} aria-hidden="true" />}
             >
               {health.schedules.error !== null ? (
-                <p className="break-words text-red-300">{health.schedules.error}</p>
+                <p className="text-red-300">{health.schedules.error}</p>
               ) : health.schedules.total === 0 ? (
                 <p>No backup schedules configured.</p>
               ) : health.schedules.failed.length === 0 ? (
@@ -274,7 +274,7 @@ export default function HealthPanel() {
                       )}
                     </div>
                     {schedule.last_error !== null && (
-                      <p className="mt-1 break-words text-[13px] text-red-300">
+                      <p className="mt-1 text-[13px] text-red-300">
                         {schedule.last_error}
                       </p>
                     )}

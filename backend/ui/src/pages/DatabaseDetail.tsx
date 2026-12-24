@@ -36,6 +36,7 @@ import { btnGhost, btnPrimary, cardClass, btnDangerOutline } from "../lib/ui";
 import { useCreateDrawer } from "../hooks/useCreateDrawer";
 import type { ManagedUser } from "../api/generated.schemas";
 
+import InlineCode from "../components/ui/InlineCode";
 const TAB_IDS = ["connection", "accounts", "data", "backup", "danger"] as const;
 type TabId = (typeof TAB_IDS)[number];
 
@@ -232,7 +233,7 @@ export default function DatabaseDetail() {
                     </button>
                   </div>
                   <div className="flex items-center gap-2 font-mono text-[14px] text-zinc-200">
-                    <span className="break-all">{endpoint.authority}</span>
+                    <span>{endpoint.authority}</span>
                     <button
                       type="button"
                       className="shrink-0 text-zinc-500 transition hover:text-zinc-100"
@@ -251,9 +252,9 @@ export default function DatabaseDetail() {
               ))}
               <div className="flex items-center gap-3 px-6 py-3">
                 <span className="w-28 shrink-0 text-[14px] text-zinc-500">Database</span>
-                <code className="min-w-0 flex-1 font-mono text-[15px] text-zinc-200">
+                <InlineCode className="min-w-0 flex-1 text-[15px]">
                   {name}
-                </code>
+                </InlineCode>
                 <button
                   type="button"
                   className="text-zinc-500 transition hover:text-zinc-100"
@@ -325,17 +326,17 @@ export default function DatabaseDetail() {
           description={
             <>
               The login{" "}
-              <code className="font-mono text-zinc-200">
+              <InlineCode>
                 {pendingDelete.username}
-              </code>{" "}
+              </InlineCode>{" "}
               will be removed. Applications using it will lose access
               immediately.
               {pendingDelete.account_type === "full" && (
                 <>
                   {" "}This is the full-access account: ownership of{" "}
-                  <code className="font-mono text-zinc-200">
+                  <InlineCode>
                     {pendingDelete.database}
-                  </code>{" "}
+                  </InlineCode>{" "}
                   and its tables returns to pgmanager, and the account loses the
                   ability to create or change tables.
                 </>
@@ -354,7 +355,7 @@ export default function DatabaseDetail() {
           title="Delete database?"
           description={
             <>
-              <code className="font-mono text-zinc-200">{name}</code> and all its
+              <InlineCode>{name}</InlineCode> and all its
               data will be permanently removed, along with{" "}
               {accountCountLabel(databaseAccounts.length).toLowerCase()}. This
               cannot be undone.

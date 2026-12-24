@@ -17,6 +17,7 @@ interface ResetPasswordFormProps {
   onBusyChange: (busy: boolean) => void;
 }
 
+import InlineCode from "../../ui/InlineCode";
 export default function ResetPasswordForm({
   username,
   database,
@@ -51,8 +52,8 @@ export default function ResetPasswordForm({
     <form onSubmit={(event) => void onSubmit(event)} noValidate>
       <p className="mb-5 text-[15px] leading-relaxed text-zinc-400">
         Set a new password for{" "}
-        <code className="font-mono text-zinc-200">{username}</code> on{" "}
-        <code className="font-mono text-zinc-200">{database}</code>. Existing
+        <InlineCode>{username}</InlineCode> on{" "}
+        <InlineCode>{database}</InlineCode>. Existing
         connections stay open; new connections will need the new password.
       </p>
 

@@ -34,6 +34,7 @@ import { useData } from "../lib/data";
 import { backupCountLabel, formatBytes, formatDateTime } from "../lib/text";
 import { btnGhost, btnSecondary, cardClass } from "../lib/ui";
 
+import InlineCode from "../components/ui/InlineCode";
 export default function RestoreDetail() {
   const { name = "" } = useParams();
   const navigate = useNavigate();
@@ -263,9 +264,9 @@ export default function RestoreDetail() {
           description={
             <>
               Restoring{" "}
-              <code className="font-mono text-zinc-200">{pending.filename}</code>{" "}
+              <InlineCode>{pending.filename}</InlineCode>{" "}
               will terminate active connections and create or replace database{" "}
-              <code className="font-mono text-zinc-200">{name}</code>. This
+              <InlineCode>{name}</InlineCode>. This
               cannot be undone.
             </>
           }

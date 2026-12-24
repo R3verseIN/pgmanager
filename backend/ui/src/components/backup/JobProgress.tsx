@@ -54,7 +54,7 @@ export default function JobProgress({
       }`}
     >
       {pollError !== null && (
-        <p className="break-words">{pollError}</p>
+        <p>{pollError}</p>
       )}
 
       {job !== null && (
@@ -79,7 +79,7 @@ export default function JobProgress({
           </div>
 
           {failed && job.error !== null && (
-            <p className="mt-1.5 break-words text-red-300">{job.error}</p>
+            <p className="mt-1.5 text-red-300">{job.error}</p>
           )}
 
           {active && job.processed_bytes > 0 && (

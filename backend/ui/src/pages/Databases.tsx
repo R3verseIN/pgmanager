@@ -15,6 +15,7 @@ import { accountCountLabel, connectionCountLabel, formatBytes } from "../lib/tex
 import { btnGhost, btnPrimary, cardClass, iconBtnDanger, inputClass } from "../lib/ui";
 import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
+import InlineCode from "../components/ui/InlineCode";
 export default function Databases() {
   const { databases, users, loading, error, refresh, deleteDatabase } = useData();
   const toast = useToast();
@@ -179,7 +180,7 @@ export default function Databases() {
           description={
             <>
               Every table and row in{" "}
-              <code className="font-mono text-zinc-200">{pendingDelete}</code>{" "}
+              <InlineCode>{pendingDelete}</InlineCode>{" "}
               and all accounts assigned to it will be permanently removed. This
               cannot be undone.
             </>

@@ -59,7 +59,7 @@ export default function CredentialsPanel({
               <p className="text-[11px] font-medium tracking-wide text-zinc-500 uppercase">
                 {item.label}
               </p>
-              <p className="mt-1 font-mono text-[15px] break-all text-zinc-100">
+              <p className="mt-1 font-mono text-[15px] text-zinc-100">
                 {item.value}
               </p>
             </div>
@@ -103,7 +103,7 @@ export default function CredentialsPanel({
                     Copy
                   </button>
                 </div>
-                <code className="block rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-mono text-[14px] leading-relaxed break-all text-zinc-200">
+                <code className="block rounded-lg border border-white/10 bg-black/30 px-3 py-2.5 font-mono text-[14px] leading-relaxed text-zinc-200">
                   {value}
                 </code>
               </div>

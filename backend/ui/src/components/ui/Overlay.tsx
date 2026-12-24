@@ -8,7 +8,7 @@ interface OverlayProps {
   panelClassName: string;
   wrapperClassName: string;
   labelledBy: string;
-  describedBy?: string;
+  describedBy?: string | undefined;
   children: ReactNode;
 }
 
