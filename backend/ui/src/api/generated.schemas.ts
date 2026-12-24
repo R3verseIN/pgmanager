@@ -52,6 +52,23 @@ export interface BackupDatabaseSummary {
   total_size_bytes: number;
 }
 
+export type BackupHealthStatus = typeof BackupHealthStatus[keyof typeof BackupHealthStatus];
+
+
+export const BackupHealthStatus = {
+  ok: 'ok',
+  disabled: 'disabled',
+  error: 'error',
+} as const;
+
+export interface BackupHealth {
+  backup_count: number | null;
+  error: string | null;
+  latest_backup_at: string | null;
+  status: BackupHealthStatus;
+  total_size_bytes: number | null;
+}
+
 export type BackupJobKind = typeof BackupJobKind[keyof typeof BackupJobKind];
 
 
@@ -97,6 +114,24 @@ export interface BackupScheduleRequest {
   interval_minutes: number;
   /** @minimum 1 */
   keep: number;
+}
+
+export type CertificateHealthStatus = typeof CertificateHealthStatus[keyof typeof CertificateHealthStatus];
+
+
+export const CertificateHealthStatus = {
+  ok: 'ok',
+  warning: 'warning',
+  expired: 'expired',
+  missing: 'missing',
+  error: 'error',
+} as const;
+
+export interface CertificateHealth {
+  days_remaining: number | null;
+  error: string | null;
+  expires_at: string | null;
+  status: CertificateHealthStatus;
 }
 
 export interface CreateDatabaseRequest {
@@ -151,6 +186,12 @@ export interface ErrorResponse {
   detail: string;
 }
 
+export interface FailedSchedule {
+  database: string;
+  last_attempt_at: string | null;
+  last_error: string | null;
+}
+
 export interface LoginRequest {
   password: string;
   username: string;
@@ -184,6 +225,21 @@ export interface RestoreRequest {
   key: string;
 }
 
+export type S3HealthStatus = typeof S3HealthStatus[keyof typeof S3HealthStatus];
+
+
+export const S3HealthStatus = {
+  ok: 'ok',
+  disabled: 'disabled',
+  error: 'error',
+} as const;
+
+export interface S3Health {
+  bucket: string;
+  error: string | null;
+  status: S3HealthStatus;
+}
+
 export interface SavedBackupSchedule {
   database: string;
   encrypt: boolean;
@@ -193,6 +249,12 @@ export interface SavedBackupSchedule {
   last_error: string | null;
   last_run_at: string | null;
   last_status: string | null;
+}
+
+export interface SchedulesHealth {
+  error: string | null;
+  failed: FailedSchedule[];
+  total: number;
 }
 
 export type SetAccessRequestAccountType = typeof SetAccessRequestAccountType[keyof typeof SetAccessRequestAccountType];
@@ -206,6 +268,14 @@ export const SetAccessRequestAccountType = {
 
 export interface SetAccessRequest {
   account_type: SetAccessRequestAccountType;
+}
+
+export interface SystemHealth {
+  backups: BackupHealth;
+  certificate: CertificateHealth;
+  checked_at: string;
+  s3: S3Health;
+  schedules: SchedulesHealth;
 }
 
 export interface TableColumn {

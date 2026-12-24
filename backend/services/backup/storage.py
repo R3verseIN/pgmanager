@@ -33,12 +33,19 @@ _BACKUP_FILENAME_RE = re.compile(
     r"(?P<suffix>\.sql\.gz(?:\.enc)?)$"
 )
 
-def _s3_client():
+def _s3_client(timeout_seconds: int | None = None):
     require_enabled()
-    kwargs: dict[str, object] = {}
+    client_config: dict[str, object] = {}
     if config.S3_ENDPOINT_URL:
         # Custom endpoints need path-style addressing.
-        kwargs["config"] = Config(s3={"addressing_style": "path"})
+        client_config["s3"] = {"addressing_style": "path"}
+    if timeout_seconds is not None:
+        client_config["connect_timeout"] = timeout_seconds
+        client_config["read_timeout"] = timeout_seconds
+        client_config["retries"] = {"max_attempts": 1}
+    kwargs: dict[str, object] = {}
+    if client_config:
+        kwargs["config"] = Config(**client_config)
     return boto3.client(
         "s3",
         endpoint_url=config.S3_ENDPOINT_URL or None,
@@ -244,3 +251,25 @@ def list_database_backups(database: str) -> dict[str, object]:
     if not backups:
         raise BackupNotFoundError(f"No backups found for database '{database}'")
     return {"database": database, "backups": backups}
+
+
+def storage_health(timeout_seconds: int = 5) -> dict[str, object]:
+    require_enabled()
+    try:
+        contents = _list_objects(_s3_client(timeout_seconds=timeout_seconds))
+    except Exception as cause:
+        raise BackupError(f"Checking S3 connectivity failed: {cause}") from cause
+    backups = [
+        backup
+        for group in _group_backups(contents).values()
+        for backup in group
+    ]
+    latest = max(
+        (str(backup["created_at"]) for backup in backups),
+        default=None,
+    )
+    return {
+        "backup_count": len(backups),
+        "total_size_bytes": sum(int(backup["size_bytes"]) for backup in backups),
+        "latest_backup_at": latest,
+    }

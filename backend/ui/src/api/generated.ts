@@ -24,6 +24,7 @@ import type {
   RestoreRequest,
   SavedBackupSchedule,
   SetAccessRequest,
+  SystemHealth,
   TablePreview
 } from './generated.schemas';
 
@@ -795,6 +796,47 @@ export const listDatabaseTables = async (name: string, options?: RequestInit): P
     throw err;
   }
   const data: DatabaseTables = body ? JSON.parse(body) : {}
+  return data
+}
+
+
+
+export const getGetHealthStatusUrl = () => {
+
+
+
+
+  return `/api/health`
+}
+
+/**
+ * @summary Health Status
+ */
+export const getHealthStatus = async ( options?: RequestInit): Promise<SystemHealth> => {
+
+  const res = await fetch(getGetHealthStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+
+    const err: globalThis.Error & {info?: SystemHealth, status?: number} = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: SystemHealth = body ? JSON.parse(body) : {}
   return data
 }
 

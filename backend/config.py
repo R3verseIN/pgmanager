@@ -112,6 +112,7 @@ if ENABLE_CLOUDFLARED and not PGMANAGER_HOST:
 
 DATA_DIR = Path("/var/lib/postgresql/data")
 SECRET_PATH = DATA_DIR / "pgmanager-password"
+CERT_PATH = DATA_DIR / "pgmanager.crt"
 
 # Shared volume with the PgBouncer container
 SHARED_DIR = Path("/etc/pgbouncer/shared")

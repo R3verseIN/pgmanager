@@ -14,7 +14,7 @@ from . import auth, config, db
 from .errors import validation_exception_handler
 from .models import ErrorResponse
 from .routers import auth as auth_router
-from .routers import backups, databases, system, tables, users
+from .routers import backups, databases, health, system, tables, users
 from .services import jobs, pgbouncer, ratelimit
 from .services.backup import runtime, scheduler
 
@@ -87,6 +87,7 @@ async def rate_limit(request: Request, call_next):
 
 
 app.include_router(system.router)
+app.include_router(health.router)
 app.include_router(auth_router.router)
 app.include_router(databases.router)
 app.include_router(users.router)

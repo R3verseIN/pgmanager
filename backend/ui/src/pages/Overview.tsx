@@ -2,6 +2,7 @@ import { ArrowRight, Database, Plus } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import CreateDrawer from "../components/creation/CreateDrawer";
+import HealthPanel from "../components/health/HealthPanel";
 import EmptyState from "../components/ui/EmptyState";
 import ErrorState from "../components/ui/ErrorState";
 import PageHeader from "../components/ui/PageHeader";
@@ -77,6 +78,10 @@ export default function Overview() {
           </>
         }
       />
+
+      <div className="mb-6">
+        <HealthPanel />
+      </div>
 
       {loading && databases === null && <SkeletonStats />}
 

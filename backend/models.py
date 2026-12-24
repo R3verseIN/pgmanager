@@ -10,6 +10,8 @@ AccountType = Literal["full", "app", "readonly"]
 TableKind = Literal["table", "partitioned table"]
 BackupJobKind = Literal["backup", "restore"]
 BackupJobStatus = Literal["queued", "running", "succeeded", "failed"]
+HealthCheckStatus = Literal["ok", "disabled", "error"]
+CertificateStatus = Literal["ok", "warning", "expired", "missing", "error"]
 
 
 class OkResponse(BaseModel):
@@ -204,3 +206,44 @@ class BackupDatabase(BaseModel):
 class RestoreRequest(BaseModel):
     database: str
     key: str
+
+
+class S3Health(BaseModel):
+    status: HealthCheckStatus
+    bucket: str
+    error: str | None
+
+
+class BackupHealth(BaseModel):
+    status: HealthCheckStatus
+    backup_count: int | None
+    total_size_bytes: int | None
+    latest_backup_at: str | None
+    error: str | None
+
+
+class FailedSchedule(BaseModel):
+    database: str
+    last_attempt_at: str | None
+    last_error: str | None
+
+
+class SchedulesHealth(BaseModel):
+    total: int
+    failed: list[FailedSchedule]
+    error: str | None
+
+
+class CertificateHealth(BaseModel):
+    status: CertificateStatus
+    expires_at: str | None
+    days_remaining: int | None
+    error: str | None
+
+
+class SystemHealth(BaseModel):
+    checked_at: str
+    s3: S3Health
+    backups: BackupHealth
+    schedules: SchedulesHealth
+    certificate: CertificateHealth

@@ -114,6 +114,72 @@
         "title": "BackupDatabaseSummary",
         "type": "object"
       },
+      "BackupHealth": {
+        "properties": {
+          "backup_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Count"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latest_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Backup At"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "disabled",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Size Bytes"
+          }
+        },
+        "required": [
+          "status",
+          "backup_count",
+          "total_size_bytes",
+          "latest_backup_at",
+          "error"
+        ],
+        "title": "BackupHealth",
+        "type": "object"
+      },
       "BackupJob": {
         "properties": {
           "created_at": {
@@ -399,6 +465,62 @@
         "title": "BackupScheduleRequest",
         "type": "object"
       },
+      "CertificateHealth": {
+        "properties": {
+          "days_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Remaining"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warning",
+              "expired",
+              "missing",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "expires_at",
+          "days_remaining",
+          "error"
+        ],
+        "title": "CertificateHealth",
+        "type": "object"
+      },
       "CreateDatabaseRequest": {
         "properties": {
           "name": {
@@ -547,6 +669,43 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "FailedSchedule": {
+        "properties": {
+          "database": {
+            "title": "Database",
+            "type": "string"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          }
+        },
+        "required": [
+          "database",
+          "last_attempt_at",
+          "last_error"
+        ],
+        "title": "FailedSchedule",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -637,6 +796,41 @@
         "title": "RestoreRequest",
         "type": "object"
       },
+      "S3Health": {
+        "properties": {
+          "bucket": {
+            "title": "Bucket",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "disabled",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "bucket",
+          "error"
+        ],
+        "title": "S3Health",
+        "type": "object"
+      },
       "SavedBackupSchedule": {
         "properties": {
           "database": {
@@ -713,6 +907,39 @@
         "title": "SavedBackupSchedule",
         "type": "object"
       },
+      "SchedulesHealth": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FailedSchedule"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "failed",
+          "error"
+        ],
+        "title": "SchedulesHealth",
+        "type": "object"
+      },
       "SetAccessRequest": {
         "properties": {
           "account_type": {
@@ -729,6 +956,35 @@
           "account_type"
         ],
         "title": "SetAccessRequest",
+        "type": "object"
+      },
+      "SystemHealth": {
+        "properties": {
+          "backups": {
+            "$ref": "#/components/schemas/BackupHealth"
+          },
+          "certificate": {
+            "$ref": "#/components/schemas/CertificateHealth"
+          },
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "s3": {
+            "$ref": "#/components/schemas/S3Health"
+          },
+          "schedules": {
+            "$ref": "#/components/schemas/SchedulesHealth"
+          }
+        },
+        "required": [
+          "checked_at",
+          "s3",
+          "backups",
+          "schedules",
+          "certificate"
+        ],
+        "title": "SystemHealth",
         "type": "object"
       },
       "TableColumn": {
@@ -2829,6 +3085,107 @@
         "summary": "List Database Tables",
         "tags": [
           "tables"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getHealthStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Health Status",
+        "tags": [
+          "health"
         ]
       }
     },
