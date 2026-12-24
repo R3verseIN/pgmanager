@@ -19,11 +19,11 @@ export function SkeletonRows({ rows = 3 }: { rows?: number }) {
 
 export function SkeletonStats() {
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className={`${cardClass} px-6 py-5`}>
-          <div className="h-3 w-28 animate-pulse rounded bg-white/[0.06]" />
-          <div className="mt-3 h-8 w-14 animate-pulse rounded bg-white/[0.07]" />
+        <div key={index} className={`${cardClass} flex h-full flex-col px-6 py-5`}>
+          <div className="h-[18px] w-28 animate-pulse rounded bg-white/[0.06]" />
+          <div className="mt-2 h-8 w-14 animate-pulse rounded bg-white/[0.07]" />
         </div>
       ))}
     </div>

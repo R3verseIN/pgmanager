@@ -19,17 +19,22 @@ import { useCreateDrawer } from "../hooks/useCreateDrawer";
 function StatCard({
   label,
   value,
-  hint,
+  meta,
   warning,
 }: {
   label: string;
   value: number;
-  hint?: string;
+  meta?: string;
   warning?: boolean;
 }) {
   return (
-    <div className={`${cardClass} px-6 py-5`}>
-      <p className="text-[14px] text-zinc-500">{label}</p>
+    <div className={`${cardClass} flex h-full min-w-0 flex-col px-6 py-5`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="min-w-0 text-[14px] text-zinc-500">{label}</p>
+        {meta !== undefined && (
+          <p className="shrink-0 text-[13px] text-zinc-500">{meta}</p>
+        )}
+      </div>
       <p
         className={`mt-2 text-[32px] leading-none font-semibold tracking-tight tabular-nums ${
           warning === true && value > 0 ? "text-amber-300" : "text-zinc-50"
@@ -37,9 +42,6 @@ function StatCard({
       >
         {value}
       </p>
-      {hint !== undefined && (
-        <p className="mt-2 text-[13px] text-zinc-500">{hint}</p>
-      )}
     </div>
   );
 }
@@ -104,11 +106,11 @@ export default function Overview() {
 
       {databases !== null && users !== null && !isEmpty && (
         <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Databases"
               value={databases.length}
-              hint={`${formatBytes(totalSize)} total`}
+              meta={`${formatBytes(totalSize)} total`}
             />
             <StatCard
               label="Active connections"
@@ -117,7 +119,7 @@ export default function Overview() {
             <StatCard label="Accounts" value={users.length} />
             <Link
               to="/databases?noaccounts=1"
-              className="block rounded-xl focus-visible:outline-2 focus-visible:outline-accent"
+              className="flex h-full min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-accent"
             >
               <StatCard
                 label="Databases without accounts"
