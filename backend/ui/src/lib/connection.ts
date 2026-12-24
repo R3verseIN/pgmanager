@@ -98,18 +98,25 @@ export function connectionEndpoints(): ConnectionEndpoint[] {
   return endpoints;
 }
 
+function encodeComponent(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 export function buildConnectionString(
   options: { database: string; username?: string; password?: string },
   endpoint: ConnectionEndpoint,
 ): string {
   const { authority } = endpoint;
   const username =
-    options.username === undefined ? "" : encodeURIComponent(options.username);
+    options.username === undefined ? "" : encodeComponent(options.username);
   const credentials =
     username === ""
       ? ""
-      : `${username}${options.password === undefined ? "" : `:${encodeURIComponent(options.password)}`}@`;
-  return `postgresql://${credentials}${authority}/${encodeURIComponent(options.database)}?sslmode=require`;
+      : `${username}${options.password === undefined ? "" : `:${encodeComponent(options.password)}`}@`;
+  return `postgresql://${credentials}${authority}/${encodeComponent(options.database)}?sslmode=require`;
 }
 
 export function buildConnectionTemplate(
@@ -117,5 +124,5 @@ export function buildConnectionTemplate(
   endpoint: ConnectionEndpoint,
 ): string {
   const { authority } = endpoint;
-  return `postgresql://<user>@${authority}/${encodeURIComponent(database)}?sslmode=require`;
+  return `postgresql://<user>@${authority}/${encodeComponent(database)}?sslmode=require`;
 }
