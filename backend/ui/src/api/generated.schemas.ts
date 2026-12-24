@@ -91,6 +91,7 @@ export interface BackupJobResult {
   content_id?: string | null;
   deduplicated?: boolean | null;
   key?: string | null;
+  target_database?: string | null;
 }
 
 export interface BackupJob {
@@ -263,6 +264,12 @@ export interface PgBouncerTuning {
 
 export interface ResetPasswordRequest {
   password: string;
+}
+
+export interface RestoreAsNewRequest {
+  key: string;
+  source_database: string;
+  target_database: string;
 }
 
 export interface RestoreRequest {

@@ -9,8 +9,14 @@ from psycopg2 import sql
 
 from ... import config, db
 from .. import accounts, jobs, pgbouncer
-from . import crypto, storage
-from .errors import BackupError, BackupKey, BackupNotFoundError
+from . import crypto, gate, storage
+from .errors import (
+    BackupConflictError,
+    BackupError,
+    BackupKey,
+    BackupNotFoundError,
+    BackupValidationError,
+)
 from .postgres import _HASH_CHUNK_SIZE, _run_sql_restore
 from .runtime import (
     _cancel_event,
@@ -169,12 +175,119 @@ def _prepare_restore(database: str, key: str) -> tuple[BackupKey, bytes | None]:
     encryption_key = _require_encryption_key() if info.encrypted else None
     return info, encryption_key
 
+def _release_target(target_database: str) -> list[str]:
+    errors: list[str] = []
+    for action in (
+        gate.unlock_database,
+        gate.resume_database,
+        gate.enable_database,
+    ):
+        try:
+            action(target_database)
+        except Exception as cause:
+            errors.append(str(cause))
+    return errors
+
+
+def _cleanup_failed_restore(
+    target_database: str, *, replace_existing: bool, created: bool
+) -> list[str]:
+    errors: list[str] = []
+    if not replace_existing and created:
+        try:
+            gate.drop_database(target_database)
+        except Exception as cause:
+            errors.append(str(cause))
+    elif replace_existing:
+        try:
+            gate.unlock_database(target_database)
+        except Exception as cause:
+            errors.append(str(cause))
+    for action in (gate.resume_database, gate.enable_database):
+        try:
+            action(target_database)
+        except Exception as cause:
+            errors.append(str(cause))
+    return errors
+
+
+def _restore_into(
+    source_database: str,
+    target_database: str,
+    key: str,
+    tmp_path,
+    progress: jobs.ProgressSink,
+    *,
+    replace_existing: bool,
+) -> None:
+    target_exists = gate.database_exists(target_database)
+    if replace_existing:
+        if target_exists:
+            logger.info(
+                "Replacing database %s for restore of %s",
+                target_database,
+                source_database,
+            )
+    elif target_exists:
+        raise BackupConflictError(f"Database '{target_database}' already exists")
+
+    created = False
+    try:
+        gate.block_database(target_database, exists=target_exists)
+        if replace_existing and target_exists:
+            db.run(
+                sql.SQL("DROP DATABASE {}").format(
+                    sql.Identifier(target_database)
+                )
+            )
+        gate.create_database_locked(target_database)
+        created = True
+        _run_sql_restore(target_database, tmp_path, progress)
+        if replace_existing:
+            accounts.regrant_after_restore(target_database)
+            try:
+                pgbouncer.sync()
+            except Exception as cause:
+                raise BackupError(
+                    f"Restore of {key} into '{target_database}' completed, but "
+                    f"PgBouncer sync failed: {cause}"
+                ) from cause
+    except Exception as cause:
+        error = (
+            cause
+            if isinstance(cause, BackupError)
+            else BackupError(
+                f"Restore of {key} into '{target_database}' failed: {cause}"
+            )
+        )
+        cleanup_errors = _cleanup_failed_restore(
+            target_database,
+            replace_existing=replace_existing,
+            created=created,
+        )
+        if cleanup_errors:
+            raise BackupError(
+                f"{error}; cleanup failed: {'; '.join(cleanup_errors)}"
+            ) from cause
+        raise error from cause
+
+    release_errors = _release_target(target_database)
+    if release_errors:
+        raise BackupError(
+            f"Restore of {key} into '{target_database}' completed, but "
+            f"re-enabling connections failed: {'; '.join(release_errors)}"
+        )
+
+
 def _restore_prepared(
-    database: str,
+    source_database: str,
+    target_database: str,
     key: str,
     info: BackupKey,
     encryption_key: bytes | None,
     progress: jobs.ProgressSink,
+    *,
+    replace_existing: bool,
 ) -> str:
     try:
         with _workspace().artifact("restore", ".sql") as (tmp_path, tmp_file):
@@ -188,42 +301,20 @@ def _restore_prepared(
                     f"Cannot close restore temp file: {cause}"
                 ) from cause
             _check_cancelled()
-            try:
-                exists = db.run(
-                    "SELECT 1 FROM pg_database WHERE datname = %s AND datistemplate = false",
-                    (database,),
-                )
-                if exists:
-                    db.run(
-                        """
-                        SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-                        WHERE datname = %s AND pid <> pg_backend_pid()
-                        """,
-                        (database,),
-                    )
-                    db.run(sql.SQL("DROP DATABASE {}").format(sql.Identifier(database)))
-                db.run(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
-                _run_sql_restore(database, tmp_path, progress)
-                accounts.regrant_after_restore(database)
-                try:
-                    pgbouncer.sync()
-                except Exception as cause:
-                    raise BackupError(
-                        f"Restore of {key} into '{database}' completed, but "
-                        f"PgBouncer sync failed: {cause}"
-                    ) from cause
-            except BackupError:
-                raise
-            except Exception as cause:
-                raise BackupError(
-                    f"Restore of {key} into '{database}' failed: {cause}"
-                ) from cause
+            _restore_into(
+                source_database,
+                target_database,
+                key,
+                tmp_path,
+                progress,
+                replace_existing=replace_existing,
+            )
 
             logger.info(
                 "Restored s3://%s/%s into database %s",
                 config.S3_BUCKET,
                 key,
-                database,
+                target_database,
             )
             return key
     except BackupError as cause:
@@ -231,17 +322,25 @@ def _restore_prepared(
         raise
     except Exception as cause:
         error = BackupError(
-            f"Restore of {key} into '{database}' failed: {cause}"
+            f"Restore of {key} into '{target_database}' failed: {cause}"
         )
         logger.error("Restore failed: %s", error)
         raise error from cause
+
 
 def restore_backup(database: str, key: str, progress: jobs.ProgressSink) -> str:
     require_enabled()
     info, encryption_key = _prepare_restore(database, key)
     return _restore_prepared(
-        database, key, info, encryption_key, progress
+        database,
+        database,
+        key,
+        info,
+        encryption_key,
+        progress,
+        replace_existing=True,
     )
+
 
 def start_restore(database: str, key: str) -> dict[str, object]:
     require_enabled()
@@ -249,8 +348,70 @@ def start_restore(database: str, key: str) -> dict[str, object]:
 
     def execute(progress: jobs.ProgressSink) -> dict[str, object]:
         restored_key = _restore_prepared(
-            database, key, info, encryption_key, progress
+            database,
+            database,
+            key,
+            info,
+            encryption_key,
+            progress,
+            replace_existing=True,
         )
-        return {"key": restored_key}
+        return {"key": restored_key, "target_database": database}
 
     return jobs.manager.submit("restore", database, execute)
+
+
+def _prepare_clone(
+    source_database: str, key: str, target_database: str
+) -> tuple[BackupKey, bytes | None]:
+    if target_database == source_database:
+        raise BackupValidationError(
+            "Target database must be different from the source database"
+        )
+    info, encryption_key = _prepare_restore(source_database, key)
+    gate.ensure_target_available(target_database)
+    return info, encryption_key
+
+
+def restore_backup_as_new(
+    source_database: str,
+    key: str,
+    target_database: str,
+    progress: jobs.ProgressSink,
+) -> str:
+    require_enabled()
+    info, encryption_key = _prepare_clone(
+        source_database, key, target_database
+    )
+    return _restore_prepared(
+        source_database,
+        target_database,
+        key,
+        info,
+        encryption_key,
+        progress,
+        replace_existing=False,
+    )
+
+
+def start_restore_as_new(
+    source_database: str, key: str, target_database: str
+) -> dict[str, object]:
+    require_enabled()
+    info, encryption_key = _prepare_clone(
+        source_database, key, target_database
+    )
+
+    def execute(progress: jobs.ProgressSink) -> dict[str, object]:
+        restored_key = _restore_prepared(
+            source_database,
+            target_database,
+            key,
+            info,
+            encryption_key,
+            progress,
+            replace_existing=False,
+        )
+        return {"key": restored_key, "target_database": target_database}
+
+    return jobs.manager.submit("restore", source_database, execute)

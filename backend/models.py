@@ -167,6 +167,7 @@ class BackupJobResult(BaseModel):
     key: str | None = None
     content_id: str | None = None
     deduplicated: bool | None = None
+    target_database: str | None = None
 
 
 class BackupJob(BaseModel):
@@ -208,6 +209,12 @@ class BackupDatabase(BaseModel):
 class RestoreRequest(BaseModel):
     database: str
     key: str
+
+
+class RestoreAsNewRequest(BaseModel):
+    source_database: str
+    key: str
+    target_database: str
 
 
 class S3Health(BaseModel):

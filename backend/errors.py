@@ -37,6 +37,8 @@ def http_for_backup(cause: backup_errors.BackupError) -> HTTPException:
         code = status.HTTP_404_NOT_FOUND
     elif isinstance(cause, backup_errors.BackupValidationError):
         code = status.HTTP_400_BAD_REQUEST
+    elif isinstance(cause, backup_errors.BackupConflictError):
+        code = status.HTTP_409_CONFLICT
     else:
         code = status.HTTP_500_INTERNAL_SERVER_ERROR
     return HTTPException(code, str(cause))

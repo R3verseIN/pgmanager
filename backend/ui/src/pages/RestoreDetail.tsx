@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
+  Copy,
   DatabaseBackup,
   Lock,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   getBackupConfig,
   listDatabaseBackups,
   restoreBackup,
+  restoreBackupAsNew,
 } from "../api/generated";
 import type {
   BackupDatabase,
@@ -19,6 +21,7 @@ import type {
   BackupObject,
 } from "../api/generated.schemas";
 import BackupDisabledNotice from "../components/backup/BackupDisabledNotice";
+import CloneRestoreDialog from "../components/backup/CloneRestoreDialog";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import ErrorState from "../components/ui/ErrorState";
 import JobProgress from "../components/backup/JobProgress";
@@ -43,6 +46,7 @@ export default function RestoreDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<BackupObject | null>(null);
+  const [clonePending, setClonePending] = useState<BackupObject | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -80,9 +84,10 @@ export default function RestoreDetail() {
         await refresh();
         return;
       }
-      toast.success(`Database ${name} restored.`);
+      const target = job.result?.target_database ?? name;
+      toast.success(`Database ${target} restored.`);
       await refresh();
-      navigate(`/databases/${encodeURIComponent(name)}`);
+      navigate(`/databases/${encodeURIComponent(target)}`);
     },
     [load, name, navigate, refresh, toast],
   );
@@ -98,6 +103,25 @@ export default function RestoreDetail() {
     try {
       const job = await restoreBackup({ database: name, key: pending.key });
       setPending(null);
+      restoreJob.startJob(job);
+    } catch (cause) {
+      if (isUnauthorized(cause)) expire();
+      else toast.error(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmClone(target: string) {
+    if (clonePending === null || busy || restoreJob.active) return;
+    setBusy(true);
+    try {
+      const job = await restoreBackupAsNew({
+        source_database: name,
+        key: clonePending.key,
+        target_database: target,
+      });
+      setClonePending(null);
       restoreJob.startJob(job);
     } catch (cause) {
       if (isUnauthorized(cause)) expire();
@@ -205,16 +229,28 @@ export default function RestoreDetail() {
                     {formatBytes(backup.size_bytes)}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className={btnSecondary}
-                  onClick={() => setPending(backup)}
-                  disabled={busy || restoreJob.active}
-                  aria-label={`Restore ${backup.filename} into ${name}`}
-                >
-                  <RotateCcw size={14} aria-hidden="true" />
-                  Restore
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => setClonePending(backup)}
+                    disabled={busy || restoreJob.active}
+                    aria-label={`Restore ${backup.filename} as a new database`}
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                    Restore as new
+                  </button>
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    onClick={() => setPending(backup)}
+                    disabled={busy || restoreJob.active}
+                    aria-label={`Restore ${backup.filename} into ${name}`}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    Restore
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -228,9 +264,9 @@ export default function RestoreDetail() {
             <>
               Restoring{" "}
               <code className="font-mono text-zinc-200">{pending.filename}</code>{" "}
-              will create database{" "}
-              <code className="font-mono text-zinc-200">{name}</code> if it does
-              not exist, or replace its current contents. This cannot be undone.
+              will terminate active connections and create or replace database{" "}
+              <code className="font-mono text-zinc-200">{name}</code>. This
+              cannot be undone.
             </>
           }
           confirmLabel="Restore database"
@@ -238,6 +274,16 @@ export default function RestoreDetail() {
           busy={busy}
           onCancel={() => setPending(null)}
           onConfirm={() => void confirmRestore()}
+        />
+      )}
+
+      {clonePending !== null && (
+        <CloneRestoreDialog
+          sourceDatabase={name}
+          filename={clonePending.filename}
+          busy={busy}
+          onCancel={() => setClonePending(null)}
+          onConfirm={(target) => void confirmClone(target)}
         />
       )}
     </>

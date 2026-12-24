@@ -15,7 +15,7 @@
 - **Create a database** and **create an account** (username + password + database).
 - **Reset an account password** at any time.
 - **Delete** either one. Deleting a database also removes its accounts.
-- **Back up** a database to S3 on a UI-set schedule, and **restore** from S3 even if the database no longer exists.
+- **Back up** a database to S3 on a UI-set schedule, and **restore** from S3 even if the database no longer exists, or **restore as a new database** without touching the source.
 - **Preview tables** read-only: browse ordinary tables and inspect their first 100 rows.
 - **Tune PgBouncer** pool and timeout settings from the UI; changes persist and apply via `RELOAD`.
 - **Monitor health/status**: S3 connectivity, last backup, storage usage, failed schedules, certificate expiry, database size and active connections.
@@ -130,7 +130,8 @@ Account passwords are not stored. Copy the full connection string right after cr
 - Encryption is disabled by default per database. Set `BACKUP_ENCRYPTION_KEY` and enable it in the Backup tab. Encrypted backups use PyNaCl XChaCha20-Poly1305 secretstream in 1 MiB authenticated chunks, so streamed encryption/decryption never loads the whole backup into memory. Backups with encryption enabled fail before upload when the key is missing; they never fall back to plaintext. Restores detect encryption from the `.sql.gz.enc` suffix and fail before touching the database when the key is missing, wrong, or the ciphertext is corrupted/truncated. Changing the single key makes older encrypted backups unreadable until the old key is restored.
 - Each backup's content ID is part of its key: SHA-256 of plaintext SQL for unencrypted backups, or a keyed HMAC-SHA-256 for encrypted backups. If a new dump matches the latest backup with the same encryption mode, the upload is skipped; mode changes never deduplicate against the other mode.
 - Backup and restore requests start background jobs and return `202`. The UI polls job status/progress; `BACKUP_WORKERS` (default `1`) controls concurrent operations. Job failures include the failing phase and full error; there are no fallback formats or silent retries.
-- The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Open a database from that list to see its backups and restore one; restore creates the database if missing, or drops and recreates it if present.
+- The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Open a database from that list to see its backups and restore one; restore creates the database if missing, or drops and recreates it if present. **Restore as new** creates a separate database and leaves the source untouched; no accounts are copied to the clone.
+- During restore the target database is blocked and its connections killed: PgBouncer `DISABLE`/`KILL`, PostgreSQL connection limit `0`, and session termination. The internal superuser restores, then unlocks and resumes PgBouncer. Clone failure drops the partial target; overwrite retains the partial target behavior and always releases the connection block.
 - Deleting a database keeps its backups and schedule.
 - Legacy custom-format `.dump` objects are ignored. They are never deleted automatically; use `scripts/purge-legacy-backups.py` (dry-run by default, `--apply` to delete) after loading the S3 variables into the environment.
 
@@ -193,6 +194,7 @@ App client ──PG─────┘              └─PG───────
 | GET | `/api/backups` | List backup databases directly from S3 (summaries) |
 | GET | `/api/backups/{database}` | List backups for one database directly from S3 |
 | POST | `/api/backups/restore` | Start restore job (`202`) for `{database, key}` |
+| POST | `/api/backups/restore-new` | Start restore-as-new job (`202`) for `{source_database, key, target_database}` |
 
 ## Development
 

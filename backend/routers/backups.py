@@ -12,6 +12,7 @@ from ..models import (
     BackupJob,
     BackupScheduleRequest,
     OkResponse,
+    RestoreAsNewRequest,
     RestoreRequest,
     SavedBackupSchedule,
 )
@@ -136,6 +137,27 @@ def restore_backup(req: RestoreRequest) -> BackupJob:
     database = check_database(req.database)
     try:
         return BackupJob.model_validate(restore.start_restore(database, req.key))
+    except backup_errors.BackupError as cause:
+        raise http_for_backup(cause) from cause
+    except jobs.JobError as cause:
+        raise http_for_job(cause) from cause
+
+
+@router.post(
+    "/restore-new",
+    status_code=status.HTTP_202_ACCEPTED,
+    operation_id="restoreBackupAsNew",
+    dependencies=[Depends(require_session), Depends(require_backup_enabled)],
+)
+def restore_backup_as_new(req: RestoreAsNewRequest) -> BackupJob:
+    source_database = check_database(req.source_database)
+    target_database = check_database(req.target_database)
+    try:
+        return BackupJob.model_validate(
+            restore.start_restore_as_new(
+                source_database, req.key, target_database
+            )
+        )
     except backup_errors.BackupError as cause:
         raise http_for_backup(cause) from cause
     except jobs.JobError as cause:

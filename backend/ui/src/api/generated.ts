@@ -22,6 +22,7 @@ import type {
   PgBouncerTuning,
   PreviewDatabaseTableParams,
   ResetPasswordRequest,
+  RestoreAsNewRequest,
   RestoreRequest,
   SavedBackupSchedule,
   SetAccessRequest,
@@ -364,6 +365,45 @@ export const restoreBackup = async (restoreRequest: RestoreRequest, options?: Re
   {
     ...options,
     ...jsonRequestOptions('POST', restoreRequest, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+
+    const err: globalThis.Error & {info?: BackupJob, status?: number} = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: BackupJob = body ? JSON.parse(body) : {}
+  return data
+}
+
+
+
+export const getRestoreBackupAsNewUrl = () => {
+
+
+
+
+  return `/api/backups/restore-new`
+}
+
+/**
+ * @summary Restore Backup As New
+ */
+export const restoreBackupAsNew = async (restoreAsNewRequest: RestoreAsNewRequest, options?: RequestInit): Promise<BackupJob> => {
+
+  const res = await fetch(getRestoreBackupAsNewUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('POST', restoreAsNewRequest, options?.headers)
   }
 )
 

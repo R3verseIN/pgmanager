@@ -72,6 +72,28 @@ def reload() -> None:
     _admin_rows("RELOAD")
 
 
+def _database_command(command: str, database: str) -> None:
+    if not config.NAME_RE.match(database):
+        raise PgBouncerError(f"Invalid database name for PgBouncer: {database!r}")
+    _admin_rows(f"{command} {database}")
+
+
+def disable_database(database: str) -> None:
+    _database_command("DISABLE", database)
+
+
+def kill_database(database: str) -> None:
+    _database_command("KILL", database)
+
+
+def resume_database(database: str) -> None:
+    _database_command("RESUME", database)
+
+
+def enable_database(database: str) -> None:
+    _database_command("ENABLE", database)
+
+
 def render_hba(users: list[tuple[str, str]]) -> str:
     """Build the complete HBA file for a list of (username, database) pairs."""
     lines = [BASE_RULES]

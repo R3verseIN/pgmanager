@@ -439,6 +439,7 @@ def test_run_backup_returns_job_with_deduplicated_result(authed_client, monkeypa
         "key": f"appdb/appdb-20261220T183900123456Z-{digest}.sql.gz",
         "content_id": digest,
         "deduplicated": True,
+        "target_database": None,
     }
     active = authed_client.get(
         "/api/backups/jobs", params={"database": "appdb", "active": "true"}
@@ -482,7 +483,7 @@ def test_restore_returns_job_result(authed_client, monkeypatch):
     monkeypatch.setattr(
         restore,
         "_restore_prepared",
-        lambda database, backup_key, info, encryption_key, progress: backup_key,
+        lambda *args, **kwargs: args[2],
     )
 
     response = authed_client.post(
@@ -497,6 +498,7 @@ def test_restore_returns_job_result(authed_client, monkeypatch):
         "key": key,
         "content_id": None,
         "deduplicated": None,
+        "target_database": "appdb",
     }
 
 
@@ -566,3 +568,52 @@ def test_make_full_access_rejects_protected_database(authed_client, monkeypatch)
     assert response.status_code == 400
     assert response.json() == {"detail": "Database is protected"}
     assert not any("ALTER DATABASE" in t or "UPDATE managed_users" in t for t, _, _ in calls)
+
+
+def test_restore_as_new_returns_job_with_target(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
+    key = f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz"
+    monkeypatch.setattr(
+        restore.gate,
+        "ensure_target_available",
+        lambda target: None,
+    )
+    monkeypatch.setattr(restore, "_restore_prepared", lambda *args, **kwargs: key)
+
+    response = authed_client.post(
+        "/api/backups/restore-new",
+        json={
+            "source_database": "appdb",
+            "key": key,
+            "target_database": "clone",
+        },
+    )
+
+    assert response.status_code == 202
+    finished = _wait_job(authed_client, response.json()["id"])
+    assert finished["status"] == "succeeded"
+    assert finished["result"] == {
+        "key": key,
+        "content_id": None,
+        "deduplicated": None,
+        "target_database": "clone",
+    }
+
+
+def test_restore_as_new_existing_target_returns_409(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    key = f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz"
+    monkeypatch.setattr(restore.gate, "database_exists", lambda database: True)
+
+    response = authed_client.post(
+        "/api/backups/restore-new",
+        json={
+            "source_database": "appdb",
+            "key": key,
+            "target_database": "clone",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Database 'clone' already exists"}

@@ -33,5 +33,9 @@ class BackupValidationError(BackupError):
     pass
 
 
+class BackupConflictError(BackupError):
+    pass
+
+
 class BackupNotFoundError(BackupError):
     pass
