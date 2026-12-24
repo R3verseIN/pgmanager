@@ -1,4 +1,5 @@
-from backend import db, ratelimit
+from backend import db
+from backend.services import ratelimit
 
 
 def test_check_allows_up_to_limit():

@@ -62,6 +62,9 @@ S3_REGION=
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
 S3_ENDPOINT_URL=
+# Optional backup encryption key: 64 hex characters (32 bytes).
+# Generate with: openssl rand -hex 32
+BACKUP_ENCRYPTION_KEY=
 ```
 
 `.env` is the single source of truth — a raw `docker compose --env-file .env up -d` works directly; `make up` just validates first. When `NETWORK_EXTERNAL=true`, create the network once with `docker network create pgmanager`. When `false`, Compose creates a private network scoped to this stack.
@@ -120,9 +123,10 @@ Account passwords are not stored. Copy the full connection string right after cr
 
 ## Backups and restore
 
-- Enable with the four `S3_*` variables; leave them empty to disable. A partial set is a startup error.
-- Per-database interval and retention are set in the UI and stored in the `pgconfig` volume. Backups are deterministic plain-SQL `pg_dump` archives compressed with gzip at `<database>/<database>-<timestamp>-<sha256>.sql.gz`. Temporary files live in `BACKUP_TEMP_DIR` (default `/tmp/pgmanager`), are removed after every operation, and stale files are cleaned at startup; only the compressed archive is kept in S3.
-- Each backup's SHA-256 is part of its key. If a new dump matches the latest backup, the upload is skipped and no duplicate object is created.
+- Enable with the four `S3_*` variables; leave them empty to disable. A partial set is a startup error. A malformed `BACKUP_ENCRYPTION_KEY` is also a startup error.
+- Per-database interval, retention, and encryption are set in the UI and stored in `backup-schedules.json` in the `pgconfig` volume. Backups are deterministic plain-SQL `pg_dump` archives compressed with gzip at `<database>/<database>-<timestamp>-<content-id>.sql.gz` (or `.sql.gz.enc` when encryption is enabled). Temporary files live in `BACKUP_TEMP_DIR` (default `/tmp/pgmanager`), are removed after every operation, and stale files are cleaned at startup.
+- Encryption is disabled by default per database. Set `BACKUP_ENCRYPTION_KEY` and enable it in the Backup tab. Encrypted backups use PyNaCl XChaCha20-Poly1305 secretstream in 1 MiB authenticated chunks, so streamed encryption/decryption never loads the whole backup into memory. Backups with encryption enabled fail before upload when the key is missing; they never fall back to plaintext. Restores detect encryption from the `.sql.gz.enc` suffix and fail before touching the database when the key is missing, wrong, or the ciphertext is corrupted/truncated. Changing the single key makes older encrypted backups unreadable until the old key is restored.
+- Each backup's content ID is part of its key: SHA-256 of plaintext SQL for unencrypted backups, or a keyed HMAC-SHA-256 for encrypted backups. If a new dump matches the latest backup with the same encryption mode, the upload is skipped; mode changes never deduplicate against the other mode.
 - Backup and restore requests start background jobs and return `202`. The UI polls job status/progress; `BACKUP_WORKERS` (default `1`) controls concurrent operations. Job failures include the failing phase and full error; there are no fallback formats or silent retries.
 - The Restore page lists S3 directly, so a backup can be restored after its database was deleted. Open a database from that list to see its backups and restore one; restore creates the database if missing, or drops and recreates it if present.
 - Deleting a database keeps its backups and schedule.
@@ -175,8 +179,8 @@ App client ──PG─────┘              └─PG───────
 | POST | `/api/users` | Create account |
 | PATCH | `/api/users/{username}/password` | Reset password |
 | DELETE | `/api/users/{username}` | Delete account |
-| GET | `/api/backups/config` | Backup feature state + per-database schedules |
-| PUT | `/api/backups/schedules/{database}` | Set backup interval (minutes) and retention |
+| GET | `/api/backups/config` | Backup feature state, encryption availability + per-database schedules |
+| PUT | `/api/backups/schedules/{database}` | Set backup interval, retention, and encryption |
 | DELETE | `/api/backups/schedules/{database}` | Remove a database's backup schedule |
 | POST | `/api/backups/schedules/{database}/run` | Start backup job (`202`, returns job) |
 | GET | `/api/backups/jobs` | List jobs (`database`, `active=true` filters) |

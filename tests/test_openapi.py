@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from backend import db, tables
+from backend import db
+from backend.services import tables
 from backend.main import app
 from backend.models import TablePreview
 

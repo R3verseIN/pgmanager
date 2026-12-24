@@ -3,17 +3,17 @@ import { ChevronRight, Database, Plus, Search, Trash2, UserPlus } from "lucide-r
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { messageOf } from "../lib/errors";
-import ConfirmDialog from "../components/ConfirmDialog";
-import CreateDrawer from "../components/CreateDrawer";
-import EmptyState from "../components/EmptyState";
-import ErrorState from "../components/ErrorState";
-import PageHeader from "../components/PageHeader";
-import { SkeletonRows } from "../components/Skeleton";
-import { useToast } from "../components/Toast";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import CreateDrawer from "../components/creation/CreateDrawer";
+import EmptyState from "../components/ui/EmptyState";
+import ErrorState from "../components/ui/ErrorState";
+import PageHeader from "../components/ui/PageHeader";
+import { SkeletonRows } from "../components/ui/Skeleton";
+import { useToast } from "../components/ui/Toast";
 import { useData } from "../lib/data";
 import { accountCountLabel } from "../lib/text";
 import { btnGhost, btnPrimary, cardClass, iconBtnDanger, inputClass } from "../lib/ui";
-import { useCreateDrawer } from "../lib/useCreateDrawer";
+import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
 export default function Databases() {
   const { databases, users, loading, error, refresh, deleteDatabase } = useData();

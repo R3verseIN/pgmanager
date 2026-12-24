@@ -14,6 +14,7 @@ export interface AppConfig {
 }
 
 export interface BackupSchedule {
+  encrypt: boolean;
   interval_minutes: number;
   keep: number;
   last_attempt_at: string | null;
@@ -26,14 +27,16 @@ export type BackupConfigSchedules = {[key: string]: BackupSchedule};
 
 export interface BackupConfig {
   enabled: boolean;
+  encryption_available: boolean;
   schedules: BackupConfigSchedules;
 }
 
 export interface BackupObject {
+  content_id: string;
   created_at: string;
+  encrypted: boolean;
   filename: string;
   key: string;
-  sha256: string;
   size_bytes: number;
 }
 
@@ -68,9 +71,9 @@ export const BackupJobStatus = {
 } as const;
 
 export interface BackupJobResult {
+  content_id?: string | null;
   deduplicated?: boolean | null;
   key?: string | null;
-  sha256?: string | null;
 }
 
 export interface BackupJob {
@@ -89,6 +92,7 @@ export interface BackupJob {
 }
 
 export interface BackupScheduleRequest {
+  encrypt: boolean;
   /** @minimum 1 */
   interval_minutes: number;
   /** @minimum 1 */
@@ -196,6 +200,7 @@ export interface RestoreRequest {
 
 export interface SavedBackupSchedule {
   database: string;
+  encrypt: boolean;
   interval_minutes: number;
   keep: number;
   last_attempt_at: string | null;

@@ -24,7 +24,7 @@ os.environ.setdefault("COMPOSE_PROFILES", "lan")
 os.environ.setdefault("NETWORK_EXTERNAL", "true")
 os.environ.setdefault("PGMANAGER_HOST", "")
 
-from backend import ratelimit  # noqa: E402
+from backend.services import ratelimit  # noqa: E402
 from backend.main import app  # noqa: E402
 
 

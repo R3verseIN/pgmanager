@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 
-import Shell from "./components/Shell";
-import { ToastProvider } from "./components/Toast";
+import Shell from "./components/layout/Shell";
+import { ToastProvider } from "./components/ui/Toast";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { DataProvider } from "./lib/data";
 import DatabaseDetail from "./pages/DatabaseDetail";

@@ -1,15 +1,15 @@
 import { ArrowRight, Database, Plus } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
-import CreateDrawer from "../components/CreateDrawer";
-import EmptyState from "../components/EmptyState";
-import ErrorState from "../components/ErrorState";
-import PageHeader from "../components/PageHeader";
-import { SkeletonStats } from "../components/Skeleton";
+import CreateDrawer from "../components/creation/CreateDrawer";
+import EmptyState from "../components/ui/EmptyState";
+import ErrorState from "../components/ui/ErrorState";
+import PageHeader from "../components/ui/PageHeader";
+import { SkeletonStats } from "../components/ui/Skeleton";
 import { useData } from "../lib/data";
 import { accountCountLabel } from "../lib/text";
 import { btnPrimary, cardClass } from "../lib/ui";
-import { useCreateDrawer } from "../lib/useCreateDrawer";
+import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
 function StatCard({
   label,

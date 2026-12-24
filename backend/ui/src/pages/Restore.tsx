@@ -7,11 +7,11 @@ import {
   listBackupDatabases,
 } from "../api/generated";
 import type { BackupDatabaseSummary } from "../api/generated.schemas";
-import BackupDisabledNotice from "../components/BackupDisabledNotice";
-import EmptyState from "../components/EmptyState";
-import ErrorState from "../components/ErrorState";
-import PageHeader from "../components/PageHeader";
-import { SkeletonRows } from "../components/Skeleton";
+import BackupDisabledNotice from "../components/backup/BackupDisabledNotice";
+import EmptyState from "../components/ui/EmptyState";
+import ErrorState from "../components/ui/ErrorState";
+import PageHeader from "../components/ui/PageHeader";
+import { SkeletonRows } from "../components/ui/Skeleton";
 import { useAuth } from "../lib/auth";
 import { isUnauthorized, messageOf } from "../lib/errors";
 import { backupCountLabel, formatDateTime } from "../lib/text";

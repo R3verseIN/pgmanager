@@ -100,6 +100,7 @@ class TablePreview(BaseModel):
 class BackupSchedule(BaseModel):
     interval_minutes: int
     keep: int
+    encrypt: bool
     last_run_at: str | None
     last_attempt_at: str | None
     last_status: str | None
@@ -108,6 +109,7 @@ class BackupSchedule(BaseModel):
 
 class BackupConfig(BaseModel):
     enabled: bool
+    encryption_available: bool
     schedules: dict[str, BackupSchedule]
 
 
@@ -118,11 +120,12 @@ class SavedBackupSchedule(BackupSchedule):
 class BackupScheduleRequest(BaseModel):
     interval_minutes: int = Field(ge=1)
     keep: int = Field(ge=1)
+    encrypt: bool
 
 
 class BackupJobResult(BaseModel):
     key: str | None = None
-    sha256: str | None = None
+    content_id: str | None = None
     deduplicated: bool | None = None
 
 
@@ -144,7 +147,8 @@ class BackupJob(BaseModel):
 class BackupObject(BaseModel):
     key: str
     filename: str
-    sha256: str
+    content_id: str
+    encrypted: bool
     size_bytes: int
     created_at: str
 

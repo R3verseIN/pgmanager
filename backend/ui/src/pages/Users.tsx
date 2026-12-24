@@ -4,18 +4,18 @@ import { useSearchParams } from "react-router-dom";
 
 import type { ManagedUser } from "../api/generated.schemas";
 import { messageOf } from "../lib/errors";
-import AccountRow from "../components/AccountRow";
-import ConfirmDialog from "../components/ConfirmDialog";
-import CreateDrawer from "../components/CreateDrawer";
-import EmptyState from "../components/EmptyState";
-import ErrorState from "../components/ErrorState";
-import PageHeader from "../components/PageHeader";
-import ResetPasswordDrawer from "../components/ResetPasswordDrawer";
-import { SkeletonRows } from "../components/Skeleton";
-import { useToast } from "../components/Toast";
+import AccountRow from "../components/accounts/AccountRow";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import CreateDrawer from "../components/creation/CreateDrawer";
+import EmptyState from "../components/ui/EmptyState";
+import ErrorState from "../components/ui/ErrorState";
+import PageHeader from "../components/ui/PageHeader";
+import ResetPasswordDrawer from "../components/accounts/ResetPasswordDrawer";
+import { SkeletonRows } from "../components/ui/Skeleton";
+import { useToast } from "../components/ui/Toast";
 import { useData } from "../lib/data";
 import { btnPrimary, cardClass, inputClass, selectClass } from "../lib/ui";
-import { useCreateDrawer } from "../lib/useCreateDrawer";
+import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
 const ALL_DATABASES = "";
 

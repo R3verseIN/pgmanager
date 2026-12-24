@@ -4,7 +4,8 @@ import psycopg2
 import pytest
 from psycopg2 import sql
 
-from backend import db, tables
+from backend import db
+from backend.services import tables
 
 
 class FakeTimeout(psycopg2.Error):

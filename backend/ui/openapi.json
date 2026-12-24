@@ -45,6 +45,10 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "encryption_available": {
+            "title": "Encryption Available",
+            "type": "boolean"
+          },
           "schedules": {
             "additionalProperties": {
               "$ref": "#/components/schemas/BackupSchedule"
@@ -55,6 +59,7 @@
         },
         "required": [
           "enabled",
+          "encryption_available",
           "schedules"
         ],
         "title": "BackupConfig",
@@ -223,6 +228,17 @@
       },
       "BackupJobResult": {
         "properties": {
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          },
           "deduplicated": {
             "anyOf": [
               {
@@ -244,17 +260,6 @@
               }
             ],
             "title": "Key"
-          },
-          "sha256": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sha256"
           }
         },
         "title": "BackupJobResult",
@@ -262,9 +267,17 @@
       },
       "BackupObject": {
         "properties": {
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
+          },
+          "encrypted": {
+            "title": "Encrypted",
+            "type": "boolean"
           },
           "filename": {
             "title": "Filename",
@@ -272,10 +285,6 @@
           },
           "key": {
             "title": "Key",
-            "type": "string"
-          },
-          "sha256": {
-            "title": "Sha256",
             "type": "string"
           },
           "size_bytes": {
@@ -286,7 +295,8 @@
         "required": [
           "key",
           "filename",
-          "sha256",
+          "content_id",
+          "encrypted",
           "size_bytes",
           "created_at"
         ],
@@ -295,6 +305,10 @@
       },
       "BackupSchedule": {
         "properties": {
+          "encrypt": {
+            "title": "Encrypt",
+            "type": "boolean"
+          },
           "interval_minutes": {
             "title": "Interval Minutes",
             "type": "integer"
@@ -351,6 +365,7 @@
         "required": [
           "interval_minutes",
           "keep",
+          "encrypt",
           "last_run_at",
           "last_attempt_at",
           "last_status",
@@ -361,6 +376,10 @@
       },
       "BackupScheduleRequest": {
         "properties": {
+          "encrypt": {
+            "title": "Encrypt",
+            "type": "boolean"
+          },
           "interval_minutes": {
             "minimum": 1.0,
             "title": "Interval Minutes",
@@ -374,7 +393,8 @@
         },
         "required": [
           "interval_minutes",
-          "keep"
+          "keep",
+          "encrypt"
         ],
         "title": "BackupScheduleRequest",
         "type": "object"
@@ -636,6 +656,10 @@
             "title": "Database",
             "type": "string"
           },
+          "encrypt": {
+            "title": "Encrypt",
+            "type": "boolean"
+          },
           "interval_minutes": {
             "title": "Interval Minutes",
             "type": "integer"
@@ -692,6 +716,7 @@
         "required": [
           "interval_minutes",
           "keep",
+          "encrypt",
           "last_run_at",
           "last_attempt_at",
           "last_status",

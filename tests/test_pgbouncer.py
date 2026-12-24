@@ -1,4 +1,4 @@
-from backend.pgbouncer import BASE_RULES, render_hba
+from backend.services.pgbouncer import BASE_RULES, render_hba
 
 
 def test_hba_has_no_users_by_default():

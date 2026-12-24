@@ -41,6 +41,7 @@ def main() -> None:
             "S3_ACCESS_KEY_ID",
             "S3_SECRET_ACCESS_KEY",
             "S3_ENDPOINT_URL",
+            "BACKUP_ENCRYPTION_KEY",
             "BACKUP_TEMP_DIR",
             "BACKUP_WORKERS",
         ):

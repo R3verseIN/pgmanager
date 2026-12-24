@@ -81,6 +81,24 @@ S3_ACCESS_KEY_ID = os.getenv("S3_ACCESS_KEY_ID", "")
 S3_SECRET_ACCESS_KEY = os.getenv("S3_SECRET_ACCESS_KEY", "")
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
 
+_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def parse_backup_encryption_key(value: str | None) -> bytes | None:
+    if value is None or value == "":
+        return None
+    if not _KEY_RE.fullmatch(value):
+        raise RuntimeError(
+            "BACKUP_ENCRYPTION_KEY must be exactly 64 hexadecimal characters "
+            "(a 32-byte key)"
+        )
+    return bytes.fromhex(value)
+
+
+BACKUP_ENCRYPTION_KEY = parse_backup_encryption_key(
+    os.getenv("BACKUP_ENCRYPTION_KEY")
+)
+
 # Which access paths are enabled, derived from the same values Compose uses.
 ENABLE_LAN = "lan" in _profiles
 ENABLE_INTERNAL = "internal" in _profiles

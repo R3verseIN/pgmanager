@@ -61,4 +61,20 @@ fi
 BACKUP_STORAGE=disabled
 [ "$S3_SET_COUNT" -eq 4 ] && BACKUP_STORAGE=s3
 
-echo "validate-env: profiles='$COMPOSE_PROFILES' network_external=$NETWORK_EXTERNAL backup_storage=$BACKUP_STORAGE"
+# Optional backup encryption key: empty disables encryption, otherwise 64 hex chars.
+BACKUP_ENCRYPTION=disabled
+if [ -n "${BACKUP_ENCRYPTION_KEY:-}" ]; then
+    case "$BACKUP_ENCRYPTION_KEY" in
+        *[!0-9a-fA-F]*|"")
+            echo "validate-env: BACKUP_ENCRYPTION_KEY must be exactly 64 hexadecimal characters (a 32-byte key)" >&2
+            exit 1
+            ;;
+    esac
+    if [ "${#BACKUP_ENCRYPTION_KEY}" -ne 64 ]; then
+        echo "validate-env: BACKUP_ENCRYPTION_KEY must be exactly 64 hexadecimal characters (a 32-byte key)" >&2
+        exit 1
+    fi
+    BACKUP_ENCRYPTION=configured
+fi
+
+echo "validate-env: profiles='$COMPOSE_PROFILES' network_external=$NETWORK_EXTERNAL backup_storage=$BACKUP_STORAGE backup_encryption=$BACKUP_ENCRYPTION"

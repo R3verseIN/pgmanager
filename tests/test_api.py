@@ -4,7 +4,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from backend import backup, config, db, jobs, main, pgbouncer
+from backend import auth, config, db
+from backend.services import jobs, pgbouncer
+from backend.services.backup import errors as backup_errors
+from backend.services.backup import operations, restore, schedules, storage
 
 
 @pytest.fixture
@@ -44,7 +47,7 @@ def test_wrong_credentials_are_rejected(client):
     )
     assert response.status_code == 401
     assert response.json() == {"detail": "Invalid credentials"}
-    assert main.SESSION_COOKIE not in response.cookies
+    assert auth.SESSION_COOKIE not in response.cookies
 
 
 def test_login_sets_httponly_cookie(client):
@@ -53,7 +56,7 @@ def test_login_sets_httponly_cookie(client):
     )
     assert response.status_code == 200
     assert response.json() == {"ok": True}
-    cookie = response.cookies[main.SESSION_COOKIE]
+    cookie = response.cookies[auth.SESSION_COOKIE]
     assert cookie
     set_cookie = response.headers["set-cookie"]
     assert "HttpOnly" in set_cookie
@@ -68,7 +71,7 @@ def test_logout_invalidates_session(client):
     client.post(
         "/api/auth/login", json={"username": "admin", "password": "admin"}
     )
-    token = client.cookies.get(main.SESSION_COOKIE)
+    token = client.cookies.get(auth.SESSION_COOKIE)
     assert token
 
     response = client.post("/api/auth/logout")
@@ -78,18 +81,18 @@ def test_logout_invalidates_session(client):
     assert client.get("/api/auth/session").status_code == 401
 
     replayed = client.get(
-        "/api/auth/session", headers={"Cookie": f"{main.SESSION_COOKIE}={token}"}
+        "/api/auth/session", headers={"Cookie": f"{auth.SESSION_COOKIE}={token}"}
     )
     assert replayed.status_code == 401
 
 
 def test_expired_session_is_rejected(authed_client):
-    token = authed_client.cookies.get(main.SESSION_COOKIE)
-    assert token in main._sessions
-    main._sessions[token] = time.monotonic() - 1
+    token = authed_client.cookies.get(auth.SESSION_COOKIE)
+    assert token in auth._sessions
+    auth._sessions[token] = time.monotonic() - 1
 
     assert authed_client.get("/api/auth/session").status_code == 401
-    assert token not in main._sessions
+    assert token not in auth._sessions
 
 
 def test_spa_is_served_without_auth(client):
@@ -231,9 +234,9 @@ def _fake_s3_backups() -> list[dict]:
 
 def test_backup_databases_returns_summaries(authed_client, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_ENABLED", True)
-    monkeypatch.setattr(backup, "_s3_client", lambda: object())
+    monkeypatch.setattr(storage, "_s3_client", lambda: object())
     monkeypatch.setattr(
-        backup,
+        storage,
         "_list_objects",
         lambda client, prefix=None: _fake_s3_backups(),
     )
@@ -259,14 +262,14 @@ def test_backup_databases_returns_summaries(authed_client, monkeypatch):
 
 def test_database_backups_uses_database_prefix(authed_client, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_ENABLED", True)
-    monkeypatch.setattr(backup, "_s3_client", lambda: object())
+    monkeypatch.setattr(storage, "_s3_client", lambda: object())
     prefixes: list[str | None] = []
 
     def fake_list(client, prefix=None):
         prefixes.append(prefix)
         return _fake_s3_backups()
 
-    monkeypatch.setattr(backup, "_list_objects", fake_list)
+    monkeypatch.setattr(storage, "_list_objects", fake_list)
 
     response = authed_client.get("/api/backups/appdb")
 
@@ -278,7 +281,7 @@ def test_database_backups_uses_database_prefix(authed_client, monkeypatch):
         f"appdb-20261220T183900000000Z-{_APP_HASH_A}.sql.gz",
         f"appdb-20261219T183900000000Z-{_APP_HASH_B}.sql.gz",
     ]
-    assert [item["sha256"] for item in body["backups"]] == [
+    assert [item["content_id"] for item in body["backups"]] == [
         _APP_HASH_A,
         _APP_HASH_B,
     ]
@@ -286,9 +289,9 @@ def test_database_backups_uses_database_prefix(authed_client, monkeypatch):
 
 def test_database_backups_not_found(authed_client, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_ENABLED", True)
-    monkeypatch.setattr(backup, "_s3_client", lambda: object())
+    monkeypatch.setattr(storage, "_s3_client", lambda: object())
     monkeypatch.setattr(
-        backup,
+        storage,
         "_list_objects",
         lambda client, prefix=None: _fake_s3_backups(),
     )
@@ -315,6 +318,35 @@ def test_backups_disabled(authed_client, monkeypatch):
     assert response.status_code == 503
 
 
+def test_backup_config_reports_encryption_availability(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(config, "BACKUP_ENCRYPTION_KEY", bytes.fromhex("11" * 32))
+    monkeypatch.setattr(schedules, "get_schedules", lambda: {})
+
+    response = authed_client.get("/api/backups/config")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "enabled": True,
+        "encryption_available": True,
+        "schedules": {},
+    }
+
+
+def test_restore_encrypted_backup_without_key_returns_400(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+    monkeypatch.setattr(config, "BACKUP_ENCRYPTION_KEY", None)
+    key = f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz.enc"
+
+    response = authed_client.post(
+        "/api/backups/restore",
+        json={"database": "appdb", "key": key},
+    )
+
+    assert response.status_code == 400
+    assert "BACKUP_ENCRYPTION_KEY" in response.json()["detail"]
+
+
 def _wait_job(client, job_id: str, timeout: float = 2.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -330,15 +362,17 @@ def _wait_job(client, job_id: str, timeout: float = 2.0) -> dict:
 def test_run_backup_returns_job_with_deduplicated_result(authed_client, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_ENABLED", True)
     monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
-    monkeypatch.setattr(backup, "get_schedules", lambda: {"appdb": {"keep": 2}})
+    monkeypatch.setattr(
+        schedules, "get_schedules", lambda: {"appdb": {"keep": 2, "encrypt": False}}
+    )
     monkeypatch.setattr(db, "run", lambda *args, **kwargs: [("1",)])
     digest = "a" * 64
     monkeypatch.setattr(
-        backup,
+        operations,
         "run_backup",
-        lambda database, progress: backup.BackupResult(
+        lambda database, progress: backup_errors.BackupResult(
             key=f"appdb/appdb-20261220T183900123456Z-{digest}.sql.gz",
-            sha256=digest,
+            content_id=digest,
             deduplicated=True,
         ),
     )
@@ -353,7 +387,7 @@ def test_run_backup_returns_job_with_deduplicated_result(authed_client, monkeypa
     assert finished["status"] == "succeeded"
     assert finished["result"] == {
         "key": f"appdb/appdb-20261220T183900123456Z-{digest}.sql.gz",
-        "sha256": digest,
+        "content_id": digest,
         "deduplicated": True,
     }
     active = authed_client.get(
@@ -366,15 +400,17 @@ def test_run_backup_returns_job_with_deduplicated_result(authed_client, monkeypa
 def test_run_backup_conflict_returns_409(authed_client, monkeypatch):
     monkeypatch.setattr(config, "BACKUP_ENABLED", True)
     monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
-    monkeypatch.setattr(backup, "get_schedules", lambda: {"appdb": {"keep": 2}})
+    monkeypatch.setattr(
+        schedules, "get_schedules", lambda: {"appdb": {"keep": 2, "encrypt": False}}
+    )
     monkeypatch.setattr(db, "run", lambda *args, **kwargs: [("1",)])
     gate = threading.Event()
     monkeypatch.setattr(
-        backup,
+        operations,
         "run_backup",
-        lambda database, progress: gate.wait(timeout=5) and backup.BackupResult(
+        lambda database, progress: gate.wait(timeout=5) and backup_errors.BackupResult(
             key="appdb/appdb-20261220T183900123456Z-" + "a" * 64 + ".sql.gz",
-            sha256="a" * 64,
+            content_id="a" * 64,
             deduplicated=False,
         ),
     )
@@ -394,9 +430,9 @@ def test_restore_returns_job_result(authed_client, monkeypatch):
     monkeypatch.setattr(jobs, "manager", jobs.JobManager(max_workers=1))
     key = f"appdb/appdb-20261220T183900123456Z-{'a' * 64}.sql.gz"
     monkeypatch.setattr(
-        backup,
-        "restore_backup",
-        lambda database, backup_key, progress: backup_key,
+        restore,
+        "_restore_prepared",
+        lambda database, backup_key, info, encryption_key, progress: backup_key,
     )
 
     response = authed_client.post(
@@ -409,7 +445,7 @@ def test_restore_returns_job_result(authed_client, monkeypatch):
     assert finished["status"] == "succeeded"
     assert finished["result"] == {
         "key": key,
-        "sha256": None,
+        "content_id": None,
         "deduplicated": None,
     }
 

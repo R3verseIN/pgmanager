@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   DatabaseBackup,
+  Lock,
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
@@ -17,15 +18,15 @@ import type {
   BackupJob,
   BackupObject,
 } from "../api/generated.schemas";
-import BackupDisabledNotice from "../components/BackupDisabledNotice";
-import ConfirmDialog from "../components/ConfirmDialog";
-import ErrorState from "../components/ErrorState";
-import JobProgress from "../components/JobProgress";
-import { SkeletonRows } from "../components/Skeleton";
-import { useToast } from "../components/Toast";
+import BackupDisabledNotice from "../components/backup/BackupDisabledNotice";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import ErrorState from "../components/ui/ErrorState";
+import JobProgress from "../components/backup/JobProgress";
+import { SkeletonRows } from "../components/ui/Skeleton";
+import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../lib/auth";
 import { isUnauthorized, messageOf } from "../lib/errors";
-import { useBackupJob } from "../lib/useBackupJob";
+import { useBackupJob } from "../hooks/useBackupJob";
 import { useData } from "../lib/data";
 import { backupCountLabel, formatBytes, formatDateTime } from "../lib/text";
 import { btnGhost, btnSecondary, cardClass } from "../lib/ui";
@@ -37,6 +38,7 @@ export default function RestoreDetail() {
   const { expire } = useAuth();
   const { refresh } = useData();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [encryptionAvailable, setEncryptionAvailable] = useState(true);
   const [details, setDetails] = useState<BackupDatabase | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +50,7 @@ export default function RestoreDetail() {
     try {
       const config = await getBackupConfig();
       setEnabled(config.enabled);
+      setEncryptionAvailable(config.encryption_available);
       setError(null);
       if (!config.enabled) {
         setDetails(null);
@@ -153,6 +156,18 @@ export default function RestoreDetail() {
         <ErrorState message={error} onRetry={() => void load()} />
       )}
 
+      {details !== null &&
+        !encryptionAvailable &&
+        details.backups.some((backup) => backup.encrypted) && (
+          <p
+            role="alert"
+            className="mb-4 rounded-lg border border-red-400/25 bg-red-400/[0.06] px-4 py-3 text-[13px] text-red-200"
+          >
+            BACKUP_ENCRYPTION_KEY is not set. Encrypted backups cannot be
+            restored.
+          </p>
+        )}
+
       {details !== null && (
         <section
           aria-label={`Backups of ${name}`}
@@ -174,9 +189,17 @@ export default function RestoreDetail() {
                 className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3.5"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-[14px] text-zinc-200">
-                    {backup.filename}
-                  </p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="min-w-0 truncate font-mono text-[14px] text-zinc-200">
+                      {backup.filename}
+                    </p>
+                    {backup.encrypted && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                        <Lock size={10} aria-hidden="true" />
+                        Encrypted
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-0.5 text-[13px] text-zinc-500">
                     {formatDateTime(backup.created_at)} ·{" "}
                     {formatBytes(backup.size_bytes)}

@@ -13,17 +13,17 @@ import {
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { messageOf } from "../lib/errors";
-import AccountRow from "../components/AccountRow";
-import BackupSection from "../components/BackupSection";
-import ConfirmDialog from "../components/ConfirmDialog";
-import CreateDrawer from "../components/CreateDrawer";
-import EmptyState from "../components/EmptyState";
-import ErrorState from "../components/ErrorState";
-import ResetPasswordDrawer from "../components/ResetPasswordDrawer";
-import { SkeletonRows } from "../components/Skeleton";
-import TableBrowser from "../components/TableBrowser";
-import Tabs, { type TabItem } from "../components/Tabs";
-import { useToast } from "../components/Toast";
+import AccountRow from "../components/accounts/AccountRow";
+import BackupSection from "../components/backup/BackupSection";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import CreateDrawer from "../components/creation/CreateDrawer";
+import EmptyState from "../components/ui/EmptyState";
+import ErrorState from "../components/ui/ErrorState";
+import ResetPasswordDrawer from "../components/accounts/ResetPasswordDrawer";
+import { SkeletonRows } from "../components/ui/Skeleton";
+import TableBrowser from "../components/tables/TableBrowser";
+import Tabs, { type TabItem } from "../components/ui/Tabs";
+import { useToast } from "../components/ui/Toast";
 import { copyText } from "../lib/clipboard";
 import {
   connectionEndpoints,
@@ -33,7 +33,7 @@ import {
 import { useData } from "../lib/data";
 import { accountCountLabel } from "../lib/text";
 import { btnGhost, btnPrimary, cardClass, btnDangerOutline } from "../lib/ui";
-import { useCreateDrawer } from "../lib/useCreateDrawer";
+import { useCreateDrawer } from "../hooks/useCreateDrawer";
 import type { ManagedUser } from "../api/generated.schemas";
 
 const TAB_IDS = ["connection", "accounts", "data", "backup", "danger"] as const;
