@@ -7,7 +7,11 @@ from .. import config, db
 
 def check_name(value: str, label: str = "name") -> str:
     if not config.NAME_RE.match(value or ""):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid {label}")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Invalid {label}: start with a letter or underscore, then use "
+            "letters, numbers, underscores or hyphens",
+        )
     return value
 
 

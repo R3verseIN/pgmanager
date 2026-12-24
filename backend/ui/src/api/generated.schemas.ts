@@ -151,20 +151,6 @@ export interface ErrorResponse {
   detail: string;
 }
 
-export type ValidationErrorCtx = { [key: string]: unknown };
-
-export interface ValidationError {
-  ctx?: ValidationErrorCtx;
-  input?: unknown;
-  loc: (string | number)[];
-  msg: string;
-  type: string;
-}
-
-export interface HTTPValidationError {
-  detail?: ValidationError[];
-}
-
 export interface LoginRequest {
   password: string;
   username: string;

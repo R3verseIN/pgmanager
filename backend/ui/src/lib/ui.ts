@@ -31,5 +31,3 @@ export const cardClass =
 export const fieldLabelClass = "text-[14px] font-medium text-zinc-300";
 
 export const fieldHintClass = "text-[13px] leading-relaxed text-zinc-500";
-
-export const fieldErrorClass = "text-[13px] leading-relaxed text-red-400";

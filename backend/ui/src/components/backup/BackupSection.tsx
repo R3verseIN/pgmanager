@@ -90,14 +90,6 @@ export default function BackupSection({ database }: { database: string }) {
     if (busy !== null) return;
     const interval = Number(intervalInput);
     const keep = Number(keepInput);
-    if (!Number.isInteger(interval) || interval < 1) {
-      toast.error("Enter a backup interval of 1 minute or more.");
-      return;
-    }
-    if (!Number.isInteger(keep) || keep < 1) {
-      toast.error("Enter a retention count of 1 or more.");
-      return;
-    }
     setBusy("save");
     try {
       const { database: _savedDatabase, ...entry } = await saveBackupSchedule(
@@ -212,7 +204,10 @@ export default function BackupSection({ database }: { database: string }) {
               </div>
             )}
 
-            <form onSubmit={(event) => void handleSave(event)}>
+            <form
+              onSubmit={(event) => void handleSave(event)}
+              noValidate
+            >
               <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
                 <Field
                   label="Backup interval (minutes)"
@@ -221,9 +216,7 @@ export default function BackupSection({ database }: { database: string }) {
                 >
                   <input
                     id="backup-interval"
-                    type="number"
-                    min={1}
-                    step={1}
+                    type="text"
                     inputMode="numeric"
                     value={intervalInput}
                     onChange={(event) => setIntervalInput(event.target.value)}
@@ -238,9 +231,7 @@ export default function BackupSection({ database }: { database: string }) {
                 >
                   <input
                     id="backup-keep"
-                    type="number"
-                    min={1}
-                    step={1}
+                    type="text"
                     inputMode="numeric"
                     value={keepInput}
                     onChange={(event) => setKeepInput(event.target.value)}

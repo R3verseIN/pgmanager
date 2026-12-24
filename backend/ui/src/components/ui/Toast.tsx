@@ -53,7 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ success, error }}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-[70] flex w-[min(92vw,360px)] flex-col gap-2">
+      <div className="pointer-events-none fixed right-4 bottom-4 z-[70] flex w-[min(92vw,360px)] max-w-[calc(100vw-2rem)] flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
@@ -73,7 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 aria-hidden="true"
               />
             )}
-            <p className="min-w-0 flex-1 text-[15px] leading-snug text-zinc-100">
+            <p className="min-w-0 flex-1 text-[15px] leading-snug text-zinc-100 [overflow-wrap:anywhere]">
               {toast.message}
             </p>
             <button

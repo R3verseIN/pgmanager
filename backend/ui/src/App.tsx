@@ -14,21 +14,19 @@ import UsersPage from "./pages/Users";
 
 function AuthedApp() {
   return (
-    <ToastProvider>
-      <DataProvider>
-        <Shell>
-          <Routes>
-            <Route path="/" element={<Overview />} />
-            <Route path="/databases" element={<Databases />} />
-            <Route path="/databases/:name" element={<DatabaseDetail />} />
-            <Route path="/users" element={<UsersPage />} />
-            <Route path="/restore" element={<Restore />} />
-            <Route path="/restore/:name" element={<RestoreDetail />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Shell>
-      </DataProvider>
-    </ToastProvider>
+    <DataProvider>
+      <Shell>
+        <Routes>
+          <Route path="/" element={<Overview />} />
+          <Route path="/databases" element={<Databases />} />
+          <Route path="/databases/:name" element={<DatabaseDetail />} />
+          <Route path="/users" element={<UsersPage />} />
+          <Route path="/restore" element={<Restore />} />
+          <Route path="/restore/:name" element={<RestoreDetail />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Shell>
+    </DataProvider>
   );
 }
 
@@ -46,8 +44,10 @@ function Gate() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <Gate />
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <Gate />
+      </AuthProvider>
+    </ToastProvider>
   );
 }

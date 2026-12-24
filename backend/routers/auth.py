@@ -12,6 +12,11 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/login", operation_id="login")
 def login(req: LoginRequest, request: Request, response: Response) -> OkResponse:
+    if not req.username or not req.password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username and password are required",
+        )
     username_valid = secrets.compare_digest(req.username, config.PANEL_USERNAME)
     password_valid = secrets.compare_digest(req.password, config.PANEL_PASSWORD)
     if not (username_valid and password_valid):

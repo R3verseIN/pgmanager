@@ -1,27 +1,26 @@
 import { useState, type FormEvent } from "react";
-import { CircleAlert } from "lucide-react";
 
 import { messageOf } from "../lib/errors";
 import Field from "../components/ui/Field";
+import { useToast } from "../components/ui/Toast";
 import { useAuth } from "../lib/auth";
 import { btnPrimary, inputClass } from "../lib/ui";
 
 export default function Login() {
   const { login } = useAuth();
+  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
-    setError(null);
     try {
-      await login({ username: username.trim(), password });
+      await login({ username, password });
     } catch (cause) {
-      setError(messageOf(cause));
+      toast.error(messageOf(cause));
     } finally {
       setBusy(false);
     }
@@ -42,18 +41,9 @@ export default function Login() {
 
         <form
           onSubmit={(event) => void onSubmit(event)}
+          noValidate
           className="rounded-xl border border-white/[0.07] bg-panel px-6 py-6 shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
         >
-          {error !== null && (
-            <div
-              role="alert"
-              className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[15px] leading-relaxed text-red-300"
-            >
-              <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
           <div className="flex flex-col gap-4">
             <Field label="Username" htmlFor="login-username">
               <input
@@ -82,7 +72,7 @@ export default function Login() {
           <button
             type="submit"
             className={`${btnPrimary} mt-6 w-full`}
-            disabled={busy || username.trim() === "" || password === ""}
+            disabled={busy}
           >
             {busy ? "Logging in…" : "Log in"}
           </button>

@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
   ChevronDown,
-  CircleAlert,
   Database,
   Eye,
   EyeOff,
@@ -16,17 +15,7 @@ import { generatePassword } from "../../../lib/password";
 import { btnPrimary, btnSecondary, inputClass, selectClass } from "../../../lib/ui";
 import Field from "../../ui/Field";
 import { SkeletonRows } from "../../ui/Skeleton";
-
-const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-
-function validateName(raw: string, label: string): string | null {
-  const value = raw.trim();
-  if (value === "") return `Enter a ${label}.`;
-  if (!NAME_PATTERN.test(value)) {
-    return "Start with a letter or underscore. Then use letters, numbers, underscores or hyphens.";
-  }
-  return null;
-}
+import { useToast } from "../../ui/Toast";
 
 interface CreateUserFormProps {
   presetDatabase: string | undefined;
@@ -46,16 +35,13 @@ export default function CreateUserForm({
   onSwitchToCreateDatabase,
 }: CreateUserFormProps) {
   const { databases, createUser } = useData();
+  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [database, setDatabase] = useState(presetDatabase ?? "");
   const [accountType, setAccountType] =
     useState<CreateUserRequestAccountType>("full");
   const [showPassword, setShowPassword] = useState(false);
-  const [usernameError, setUsernameError] = useState<string | null>(null);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [databaseError, setDatabaseError] = useState<string | null>(null);
-  const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (databases === null) {
@@ -88,29 +74,13 @@ export default function CreateUserForm({
     event.preventDefault();
     if (busy) return;
 
-    const nextUsernameError = validateName(username, "username");
-    const nextPasswordError = password === "" ? "Enter a password." : null;
-    const nextDatabaseError = database === "" ? "Select a database." : null;
-    setUsernameError(nextUsernameError);
-    setPasswordError(nextPasswordError);
-    setDatabaseError(nextDatabaseError);
-    setServerError(null);
-    if (
-      nextUsernameError !== null ||
-      nextPasswordError !== null ||
-      nextDatabaseError !== null
-    ) {
-      return;
-    }
-
     setBusy(true);
     onBusyChange(true);
     try {
-      const value = username.trim();
-      await createUser({ username: value, password, database, account_type: accountType });
-      onDone({ username: value, database, password });
+      await createUser({ username, password, database, account_type: accountType });
+      onDone({ username, database, password });
     } catch (cause) {
-      setServerError(messageOf(cause));
+      toast.error(messageOf(cause));
     } finally {
       setBusy(false);
       onBusyChange(false);
@@ -119,32 +89,16 @@ export default function CreateUserForm({
 
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate>
-      {serverError !== null && (
-        <div
-          role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[15px] leading-relaxed text-red-300"
-        >
-          <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <span>{serverError}</span>
-        </div>
-      )}
-
       <div className="flex flex-col gap-5">
-        <Field label="Username" htmlFor="user-name" error={usernameError}>
+        <Field label="Username" htmlFor="user-name">
           <input
             id="user-name"
             value={username}
-            onChange={(event) => {
-              setUsername(event.target.value);
-              if (usernameError !== null) {
-                setUsernameError(validateName(event.target.value, "username"));
-              }
-            }}
+            onChange={(event) => setUsername(event.target.value)}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
             disabled={busy}
-            aria-invalid={usernameError !== null}
             className={`${inputClass} font-mono`}
           />
         </Field>
@@ -153,7 +107,6 @@ export default function CreateUserForm({
           label="Password"
           htmlFor="user-password"
           hint="You can reset this password later if you lose it."
-          error={passwordError}
         >
           <div className="flex gap-2">
             <div className="relative min-w-0 flex-1">
@@ -161,15 +114,9 @@ export default function CreateUserForm({
                 id="user-password"
                 type={showPassword ? "text" : "password"}
                 value={password}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  if (passwordError !== null && event.target.value !== "") {
-                    setPasswordError(null);
-                  }
-                }}
+                onChange={(event) => setPassword(event.target.value)}
                 autoComplete="new-password"
                 disabled={busy}
-                aria-invalid={passwordError !== null}
                 className={`${inputClass} pr-10 font-mono`}
               />
               <button
@@ -191,10 +138,7 @@ export default function CreateUserForm({
               type="button"
               className={btnSecondary}
               disabled={busy}
-              onClick={() => {
-                setPassword(generatePassword());
-                setPasswordError(null);
-              }}
+              onClick={() => setPassword(generatePassword())}
             >
               <KeyRound size={14} aria-hidden="true" />
               Generate
@@ -210,18 +154,13 @@ export default function CreateUserForm({
               ? "This account will be created for this database."
               : undefined
           }
-          error={databaseError}
         >
           <div className="relative">
             <select
               id="user-database"
               value={database}
-              onChange={(event) => {
-                setDatabase(event.target.value);
-                if (event.target.value !== "") setDatabaseError(null);
-              }}
+              onChange={(event) => setDatabase(event.target.value)}
               disabled={busy || databaseLocked}
-              aria-invalid={databaseError !== null}
               className={`${selectClass} font-mono`}
             >
               <option value="" disabled>

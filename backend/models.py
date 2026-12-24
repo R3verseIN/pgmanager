@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 AccountType = Literal["full", "app", "readonly"]
 TableKind = Literal["table", "partitioned table"]
@@ -121,6 +121,42 @@ class BackupScheduleRequest(BaseModel):
     interval_minutes: int = Field(ge=1)
     keep: int = Field(ge=1)
     encrypt: bool
+
+    @field_validator("interval_minutes", mode="before")
+    @classmethod
+    def validate_interval_minutes(cls, value: object) -> int:
+        message = "Backup interval must be a whole number of at least 1 minute"
+        if isinstance(value, bool):
+            raise ValueError(message)
+        try:
+            number = int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise ValueError(message) from None
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError(message)
+        if str(value).strip() not in (str(number),):
+            raise ValueError(message)
+        if number < 1:
+            raise ValueError(message)
+        return number
+
+    @field_validator("keep", mode="before")
+    @classmethod
+    def validate_keep(cls, value: object) -> int:
+        message = "Backups to keep must be a whole number of at least 1"
+        if isinstance(value, bool):
+            raise ValueError(message)
+        try:
+            number = int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise ValueError(message) from None
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError(message)
+        if str(value).strip() not in (str(number),):
+            raise ValueError(message)
+        if number < 1:
+            raise ValueError(message)
+        return number
 
 
 class BackupJobResult(BaseModel):

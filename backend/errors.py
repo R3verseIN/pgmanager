@@ -1,9 +1,33 @@
 from __future__ import annotations
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from .services import jobs, tables
 from .services.backup import errors as backup_errors
+
+
+async def validation_exception_handler(
+    _: Request, cause: RequestValidationError
+) -> JSONResponse:
+    messages: list[str] = []
+    for error in cause.errors():
+        message = str(error.get("msg", "Invalid request")).removeprefix(
+            "Value error, "
+        )
+        location = [
+            str(part)
+            for part in error.get("loc", ())
+            if part not in ("body", "query", "path")
+        ]
+        if location and error.get("type") != "value_error":
+            message = f"{'.'.join(location)}: {message}"
+        messages.append(message)
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": "; ".join(messages) or "Invalid request"},
+    )
 
 
 def http_for_backup(cause: backup_errors.BackupError) -> HTTPException:

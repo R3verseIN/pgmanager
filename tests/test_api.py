@@ -50,6 +50,14 @@ def test_wrong_credentials_are_rejected(client):
     assert auth.SESSION_COOKIE not in response.cookies
 
 
+def test_empty_credentials_are_rejected_by_backend(client):
+    response = client.post(
+        "/api/auth/login", json={"username": "", "password": ""}
+    )
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Username and password are required"}
+
+
 def test_login_sets_httponly_cookie(client):
     response = client.post(
         "/api/auth/login", json={"username": "admin", "password": "admin"}
@@ -345,6 +353,30 @@ def test_restore_encrypted_backup_without_key_returns_400(authed_client, monkeyp
 
     assert response.status_code == 400
     assert "BACKUP_ENCRYPTION_KEY" in response.json()["detail"]
+
+
+def test_backup_schedule_validation_returns_readable_detail(authed_client, monkeypatch):
+    monkeypatch.setattr(config, "BACKUP_ENABLED", True)
+
+    response = authed_client.put(
+        "/api/backups/schedules/appdb",
+        json={"interval_minutes": 0, "keep": 1, "encrypt": False},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Backup interval must be a whole number of at least 1 minute"
+    }
+
+    response = authed_client.put(
+        "/api/backups/schedules/appdb",
+        json={"interval_minutes": 5, "keep": 0, "encrypt": False},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Backups to keep must be a whole number of at least 1"
+    }
 
 
 def _wait_job(client, job_id: str, timeout: float = 2.0) -> dict:

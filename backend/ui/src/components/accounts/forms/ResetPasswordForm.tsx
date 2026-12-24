@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { CircleAlert, Eye, EyeOff, KeyRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound } from "lucide-react";
 
 import { messageOf } from "../../../lib/errors";
 import type { AccountCredentials } from "../../../lib/account";
@@ -7,6 +7,7 @@ import { useData } from "../../../lib/data";
 import { generatePassword } from "../../../lib/password";
 import { btnPrimary, btnSecondary, inputClass } from "../../../lib/ui";
 import Field from "../../ui/Field";
+import { useToast } from "../../ui/Toast";
 
 interface ResetPasswordFormProps {
   username: string;
@@ -24,20 +25,14 @@ export default function ResetPasswordForm({
   onBusyChange,
 }: ResetPasswordFormProps) {
   const { resetUserPassword } = useData();
+  const toast = useToast();
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-
-    const nextPasswordError = password === "" ? "Enter a new password." : null;
-    setPasswordError(nextPasswordError);
-    setServerError(null);
-    if (nextPasswordError !== null) return;
 
     setBusy(true);
     onBusyChange(true);
@@ -45,7 +40,7 @@ export default function ResetPasswordForm({
       await resetUserPassword(username, password);
       onDone({ username, database, password });
     } catch (cause) {
-      setServerError(messageOf(cause));
+      toast.error(messageOf(cause));
     } finally {
       setBusy(false);
       onBusyChange(false);
@@ -61,32 +56,16 @@ export default function ResetPasswordForm({
         connections stay open; new connections will need the new password.
       </p>
 
-      {serverError !== null && (
-        <div
-          role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-400/20 bg-red-400/[0.07] px-3.5 py-3 text-[15px] leading-relaxed text-red-300"
-        >
-          <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <span>{serverError}</span>
-        </div>
-      )}
-
-      <Field label="New password" htmlFor="reset-password" error={passwordError}>
+      <Field label="New password" htmlFor="reset-password">
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
             <input
               id="reset-password"
               type={showPassword ? "text" : "password"}
               value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                if (passwordError !== null && event.target.value !== "") {
-                  setPasswordError(null);
-                }
-              }}
+              onChange={(event) => setPassword(event.target.value)}
               autoComplete="new-password"
               disabled={busy}
-              aria-invalid={passwordError !== null}
               className={`${inputClass} pr-10 font-mono`}
             />
             <button
@@ -108,10 +87,7 @@ export default function ResetPasswordForm({
             type="button"
             className={btnSecondary}
             disabled={busy}
-            onClick={() => {
-              setPassword(generatePassword());
-              setPasswordError(null);
-            }}
+            onClick={() => setPassword(generatePassword())}
           >
             <KeyRound size={14} aria-hidden="true" />
             Generate
