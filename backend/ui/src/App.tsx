@@ -8,6 +8,7 @@ import DatabaseDetail from "./pages/DatabaseDetail";
 import Databases from "./pages/Databases";
 import Login from "./pages/Login";
 import Overview from "./pages/Overview";
+import PgBouncer from "./pages/PgBouncer";
 import Restore from "./pages/Restore";
 import RestoreDetail from "./pages/RestoreDetail";
 import UsersPage from "./pages/Users";
@@ -23,6 +24,7 @@ function AuthedApp() {
           <Route path="/users" element={<UsersPage />} />
           <Route path="/restore" element={<Restore />} />
           <Route path="/restore/:name" element={<RestoreDetail />} />
+          <Route path="/pgbouncer" element={<PgBouncer />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Shell>

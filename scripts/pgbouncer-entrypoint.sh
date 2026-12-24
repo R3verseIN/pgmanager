@@ -9,6 +9,11 @@ printf '"pgbouncer_auth" "%s"\n"pgmanager" "%s"\n' "$AUTH_PASS" "$PGMGR_PASS" \
 
 cp /etc/pgbouncer/pgbouncer.ini /etc/pgbouncer/shared/pgbouncer.ini
 
+# The app writes tuning overrides here; touch it before PgBouncer starts so
+# existing shared volumes never fail on the %include directive.
+TUNING=/etc/pgbouncer/shared/pgbouncer-tuning.ini
+[ -f "$TUNING" ] || printf '# Managed by pgmanager - do not edit\n' > "$TUNING"
+
 # Require TLS from clients using the self-signed cert generated on first boot.
 CERT=/var/lib/postgresql/data/pgmanager.crt
 KEY=/var/lib/postgresql/data/pgmanager.key

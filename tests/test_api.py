@@ -112,11 +112,17 @@ def test_system_databases_are_hidden(authed_client, monkeypatch):
     monkeypatch.setattr(
         db,
         "run",
-        lambda *args, **kwargs: [("appdb",), ("postgres",), ("pgmanager",)],
+        lambda *args, **kwargs: [
+            ("appdb", 4096, 2),
+            ("postgres", 8192, 0),
+            ("pgmanager", 16384, 3),
+        ],
     )
     response = authed_client.get("/api/databases")
     assert response.status_code == 200
-    assert response.json() == [{"name": "appdb"}]
+    assert response.json() == [
+        {"name": "appdb", "size_bytes": 4096, "connections": 2}
+    ]
 
 
 def test_invalid_database_name(authed_client, monkeypatch):
@@ -132,12 +138,24 @@ def test_protected_database_is_rejected(authed_client, monkeypatch):
 
 
 def test_create_database(authed_client, monkeypatch):
-    monkeypatch.setattr(db, "run", lambda *args, **kwargs: [])
+    def fake_run(query, params=None, **kwargs):
+        text = str(query)
+        if "SELECT 1 FROM pg_database" in text:
+            return []
+        if "pg_database_size" in text:
+            return [("appdb", 8192, 0)]
+        return []
+
+    monkeypatch.setattr(db, "run", fake_run)
     monkeypatch.setattr(pgbouncer, "sync", lambda *args, **kwargs: None)
 
     response = authed_client.post("/api/databases", json={"name": "appdb"})
     assert response.status_code == 201
-    assert response.json() == {"name": "appdb"}
+    assert response.json() == {
+        "name": "appdb",
+        "size_bytes": 8192,
+        "connections": 0,
+    }
 
 
 def test_delete_database_removes_linked_accounts(authed_client, monkeypatch):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AccountType = Literal["full", "app", "readonly"]
 TableKind = Literal["table", "partitioned table"]
@@ -29,6 +29,8 @@ class LoginRequest(BaseModel):
 
 class Database(BaseModel):
     name: str
+    size_bytes: int
+    connections: int
 
 
 class CreateDatabaseRequest(BaseModel):
@@ -247,3 +249,22 @@ class SystemHealth(BaseModel):
     backups: BackupHealth
     schedules: SchedulesHealth
     certificate: CertificateHealth
+
+
+class PgBouncerTuning(BaseModel):
+    max_client_conn: int = Field(default=100, ge=1, le=100000)
+    default_pool_size: int = Field(default=20, ge=1, le=10000)
+    min_pool_size: int = Field(default=0, ge=0, le=10000)
+    reserve_pool_size: int = Field(default=0, ge=0, le=10000)
+    reserve_pool_timeout: int = Field(default=5, ge=0, le=3600)
+    server_idle_timeout: int = Field(default=600, ge=0, le=86400)
+    server_lifetime: int = Field(default=3600, ge=0, le=86400)
+    query_wait_timeout: int = Field(default=120, ge=0, le=3600)
+
+    @model_validator(mode="after")
+    def validate_pool_sizes(self) -> PgBouncerTuning:
+        if self.min_pool_size > self.default_pool_size:
+            raise ValueError(
+                "min_pool_size cannot be greater than default_pool_size"
+            )
+        return self

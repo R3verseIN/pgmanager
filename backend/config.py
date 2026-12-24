@@ -121,6 +121,8 @@ HBA_PATH = SHARED_DIR / "pg_hba.conf"
 # pgconfig volume path.
 CONFIG_DIR = Path(os.environ.get("PGCONFIG_DIR", "/etc/pgmanager"))
 BACKUP_SCHEDULES_PATH = CONFIG_DIR / "backup-schedules.json"
+PGBOUNCER_TUNING_PATH = CONFIG_DIR / "pgbouncer-tuning.json"
+PGBOUNCER_TUNING_INCLUDE = SHARED_DIR / "pgbouncer-tuning.ini"
 
 # Backup/restore scratch space and job concurrency. Temporary files are deleted
 # after each operation; the directory can be mounted on a large volume.

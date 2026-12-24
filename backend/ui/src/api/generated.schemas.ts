@@ -155,7 +155,9 @@ export interface CreateUserRequest {
 }
 
 export interface Database {
+  connections: number;
   name: string;
+  size_bytes: number;
 }
 
 export type DatabaseTableKind = typeof DatabaseTableKind[keyof typeof DatabaseTableKind];
@@ -214,6 +216,49 @@ export interface ManagedUser {
 
 export interface OkResponse {
   ok: boolean;
+}
+
+export interface PgBouncerTuning {
+  /**
+     * @minimum 1
+     * @maximum 10000
+     */
+  default_pool_size?: number;
+  /**
+     * @minimum 1
+     * @maximum 100000
+     */
+  max_client_conn?: number;
+  /**
+     * @minimum 0
+     * @maximum 10000
+     */
+  min_pool_size?: number;
+  /**
+     * @minimum 0
+     * @maximum 3600
+     */
+  query_wait_timeout?: number;
+  /**
+     * @minimum 0
+     * @maximum 10000
+     */
+  reserve_pool_size?: number;
+  /**
+     * @minimum 0
+     * @maximum 3600
+     */
+  reserve_pool_timeout?: number;
+  /**
+     * @minimum 0
+     * @maximum 86400
+     */
+  server_idle_timeout?: number;
+  /**
+     * @minimum 0
+     * @maximum 86400
+     */
+  server_lifetime?: number;
 }
 
 export interface ResetPasswordRequest {

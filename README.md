@@ -17,11 +17,13 @@
 - **Delete** either one. Deleting a database also removes its accounts.
 - **Back up** a database to S3 on a UI-set schedule, and **restore** from S3 even if the database no longer exists.
 - **Preview tables** read-only: browse ordinary tables and inspect their first 100 rows.
+- **Tune PgBouncer** pool and timeout settings from the UI; changes persist and apply via `RELOAD`.
+- **Monitor health/status**: S3 connectivity, last backup, storage usage, failed schedules, certificate expiry, database size and active connections.
 - The panel is protected by one account from `.env` using a cookie-based session login.
 - Everything is TLS: the panel is HTTPS and PostgreSQL connections are encrypted to PgBouncer.
 - Four independent access paths — LAN, internal only (localhost), Cloudflare Tunnel, and a shared Docker network — each switchable on/off in `.env`.
 
-There are no roles, no SQL console, and no settings screens. The Data tab is a bounded read-only preview, not a query editor. Just the operations you need.
+There are no roles and no SQL console. The Data tab is a bounded read-only preview, not a query editor.
 
 ## Quick start
 
@@ -170,7 +172,10 @@ App client ──PG─────┘              └─PG───────
 | POST | `/api/auth/logout` | Log out |
 | GET | `/api/auth/session` | Check session |
 | GET | `/api/config` | Enabled access paths + configured host (public) |
-| GET | `/api/databases` | List databases |
+| GET | `/api/health` | System health: S3, backups, schedules, certificate |
+| GET | `/api/pgbouncer/tuning` | Read saved PgBouncer tuning |
+| PUT | `/api/pgbouncer/tuning` | Save tuning, reload PgBouncer, verify applied values |
+| GET | `/api/databases` | List databases with size and active connections |
 | POST | `/api/databases` | Create database |
 | DELETE | `/api/databases/{name}` | Delete database |
 | GET | `/api/databases/{name}/tables` | List tables in user schemas with estimated row counts |

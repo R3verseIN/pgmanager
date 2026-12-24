@@ -19,6 +19,7 @@ import type {
   LoginRequest,
   ManagedUser,
   OkResponse,
+  PgBouncerTuning,
   PreviewDatabaseTableParams,
   ResetPasswordRequest,
   RestoreRequest,
@@ -837,6 +838,86 @@ export const getHealthStatus = async ( options?: RequestInit): Promise<SystemHea
     throw err;
   }
   const data: SystemHealth = body ? JSON.parse(body) : {}
+  return data
+}
+
+
+
+export const getGetPgBouncerTuningUrl = () => {
+
+
+
+
+  return `/api/pgbouncer/tuning`
+}
+
+/**
+ * @summary Get Tuning
+ */
+export const getPgBouncerTuning = async ( options?: RequestInit): Promise<PgBouncerTuning> => {
+
+  const res = await fetch(getGetPgBouncerTuningUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+
+    const err: globalThis.Error & {info?: PgBouncerTuning, status?: number} = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: PgBouncerTuning = body ? JSON.parse(body) : {}
+  return data
+}
+
+
+
+export const getSavePgBouncerTuningUrl = () => {
+
+
+
+
+  return `/api/pgbouncer/tuning`
+}
+
+/**
+ * @summary Save Tuning
+ */
+export const savePgBouncerTuning = async (pgBouncerTuning: PgBouncerTuning, options?: RequestInit): Promise<PgBouncerTuning> => {
+
+  const res = await fetch(getSavePgBouncerTuningUrl(),
+  {
+    ...options,
+    ...jsonRequestOptions('PUT', pgBouncerTuning, options?.headers)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+
+    const err: globalThis.Error & {info?: PgBouncerTuning, status?: number} = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: PgBouncerTuning = body ? JSON.parse(body) : {}
   return data
 }
 

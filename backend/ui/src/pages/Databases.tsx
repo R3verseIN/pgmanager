@@ -11,7 +11,7 @@ import PageHeader from "../components/ui/PageHeader";
 import { SkeletonRows } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { useData } from "../lib/data";
-import { accountCountLabel } from "../lib/text";
+import { accountCountLabel, connectionCountLabel, formatBytes } from "../lib/text";
 import { btnGhost, btnPrimary, cardClass, iconBtnDanger, inputClass } from "../lib/ui";
 import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
@@ -137,7 +137,9 @@ export default function Databases() {
                           <span className="text-amber-300/90">No accounts</span>
                         ) : (
                           accountCountLabel(count)
-                        )}
+                        )}{" "}
+                        · {formatBytes(database.size_bytes)} ·{" "}
+                        {connectionCountLabel(database.connections)}
                       </p>
                     </div>
                     <button

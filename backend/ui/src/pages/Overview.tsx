@@ -8,17 +8,23 @@ import ErrorState from "../components/ui/ErrorState";
 import PageHeader from "../components/ui/PageHeader";
 import { SkeletonStats } from "../components/ui/Skeleton";
 import { useData } from "../lib/data";
-import { accountCountLabel } from "../lib/text";
+import {
+  accountCountLabel,
+  connectionCountLabel,
+  formatBytes,
+} from "../lib/text";
 import { btnPrimary, cardClass } from "../lib/ui";
 import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
 function StatCard({
   label,
   value,
+  hint,
   warning,
 }: {
   label: string;
   value: number;
+  hint?: string;
   warning?: boolean;
 }) {
   return (
@@ -31,6 +37,9 @@ function StatCard({
       >
         {value}
       </p>
+      {hint !== undefined && (
+        <p className="mt-2 text-[13px] text-zinc-500">{hint}</p>
+      )}
     </div>
   );
 }
@@ -46,6 +55,10 @@ export default function Overview() {
   }
   const databasesWithoutUsers =
     databases?.filter((database) => !userCounts.has(database.name)).length ?? 0;
+  const totalSize =
+    databases?.reduce((total, database) => total + database.size_bytes, 0) ?? 0;
+  const totalConnections =
+    databases?.reduce((total, database) => total + database.connections, 0) ?? 0;
 
   const previewDatabases = databases?.slice(0, 6) ?? [];
   const previewUsers = users?.slice(0, 6) ?? [];
@@ -91,8 +104,16 @@ export default function Overview() {
 
       {databases !== null && users !== null && !isEmpty && (
         <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <StatCard label="Databases" value={databases.length} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Databases"
+              value={databases.length}
+              hint={`${formatBytes(totalSize)} total`}
+            />
+            <StatCard
+              label="Active connections"
+              value={totalConnections}
+            />
             <StatCard label="Accounts" value={users.length} />
             <Link
               to="/databases?noaccounts=1"
@@ -138,8 +159,10 @@ export default function Overview() {
                         <span className="block truncate font-mono text-[15px] font-medium text-zinc-100">
                           {database.name}
                         </span>
-                        <span className="block text-[14px] text-zinc-500">
-                          {accountCountLabel(userCounts.get(database.name) ?? 0)}
+                        <span className="block truncate text-[14px] text-zinc-500">
+                          {accountCountLabel(userCounts.get(database.name) ?? 0)}{" "}
+                          · {formatBytes(database.size_bytes)} ·{" "}
+                          {connectionCountLabel(database.connections)}
                         </span>
                       </Link>
                     </li>

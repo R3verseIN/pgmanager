@@ -6,6 +6,7 @@ from psycopg2 import sql
 from .. import config, db
 from ..auth import require_session
 from ..models import CreateDatabaseRequest, Database, OkResponse
+from ..services import databases as database_service
 from ..services import pgbouncer
 from .common import check_name
 
@@ -16,13 +17,9 @@ router = APIRouter(prefix="/api/databases", tags=["databases"])
 def list_databases(
     _: str = Depends(require_session),
 ) -> list[Database]:
-    rows = db.run(
-        "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
-    )
     return [
-        Database(name=name)
-        for (name,) in rows
-        if name not in config.PROTECTED_DATABASES
+        Database.model_validate(item)
+        for item in database_service.list_databases()
     ]
 
 
@@ -43,7 +40,13 @@ def create_database(
 
     db.run(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     pgbouncer.sync()
-    return Database(name=name)
+    database = database_service.get_database(name)
+    if database is None:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            f"Database '{name}' was created but could not be read back",
+        )
+    return Database.model_validate(database)
 
 
 @router.delete("/{name}", operation_id="deleteDatabase")

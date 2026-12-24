@@ -7,6 +7,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
+  SlidersHorizontal,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -242,6 +243,13 @@ export default function Shell({ children }: { children: ReactNode }) {
               to="/restore"
               icon={RotateCcw}
               label="Restore"
+              count={null}
+              collapsed={collapsed}
+            />
+            <SidebarLink
+              to="/pgbouncer"
+              icon={SlidersHorizontal}
+              label="PgBouncer"
               count={null}
               collapsed={collapsed}
             />

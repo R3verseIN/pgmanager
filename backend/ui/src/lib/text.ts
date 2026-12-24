@@ -6,6 +6,10 @@ export function backupCountLabel(count: number): string {
   return count === 1 ? "1 backup" : `${count} backups`;
 }
 
+export function connectionCountLabel(count: number): string {
+  return count === 1 ? "1 connection" : `${count} connections`;
+}
+
 export function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
