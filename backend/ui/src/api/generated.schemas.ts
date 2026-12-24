@@ -212,6 +212,7 @@ export const ManagedUserAccountType = {
 export interface ManagedUser {
   account_type: ManagedUserAccountType;
   database: string;
+  is_owner: boolean;
   username: string;
 }
 

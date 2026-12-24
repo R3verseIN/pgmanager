@@ -23,16 +23,23 @@ def list_users(
     _: str = Depends(require_session),
 ) -> list[ManagedUser]:
     rows = db.run(
-        "SELECT username, database_name, account_type FROM managed_users "
-        "ORDER BY username"
+        """
+        SELECT u.username, u.database_name, u.account_type,
+               COALESCE(u.account_type = 'full' AND r.rolname = u.username, false)
+        FROM managed_users u
+        LEFT JOIN pg_database d ON d.datname = u.database_name
+        LEFT JOIN pg_roles r ON r.oid = d.datdba
+        ORDER BY u.username
+        """
     )
     return [
         ManagedUser(
             username=user,
             database=database,
             account_type=account_type,
+            is_owner=is_owner,
         )
-        for user, database, account_type in rows
+        for user, database, account_type, is_owner in rows
     ]
 
 
@@ -58,11 +65,6 @@ def create_user(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Database not found")
     if db.run("SELECT 1 FROM pg_roles WHERE rolname = %s", (username,)):
         raise HTTPException(status.HTTP_409_CONFLICT, "User already exists")
-    if req.account_type == "full" and accounts.find_full_owner(database):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Database already has a full-access account",
-        )
 
     role = sql.Identifier(username)
     db.run(
@@ -70,30 +72,21 @@ def create_user(
             role, sql.Literal(req.password)
         )
     )
-    if req.account_type == "full":
-        accounts.transfer_ownership(database, username)
-        accounts.grant_for_type(database, username, "full")
-        accounts.apply_existing_users(database, username)
-    else:
-        owner = accounts.find_full_owner(database)
-        accounts.grant_for_type(
-            database, username, req.account_type, owner_username=owner
-        )
     db.run(
-        """
-        INSERT INTO managed_users (username, database_name, account_type)
-        VALUES (%s, %s, %s)
-        ON CONFLICT (username) DO UPDATE SET
-            database_name = EXCLUDED.database_name,
-            account_type = EXCLUDED.account_type
-        """,
+        "INSERT INTO managed_users (username, database_name, account_type) "
+        "VALUES (%s, %s, %s)",
         (username, database, req.account_type),
     )
+    accounts.sync_database(database)
     pgbouncer.sync()
     return ManagedUser(
         username=username,
         database=database,
         account_type=req.account_type,
+        is_owner=(
+            req.account_type == "full"
+            and accounts.database_owner(database) == username
+        ),
     )
 
 
@@ -141,21 +134,16 @@ def set_full_access(
     if database in config.PROTECTED_DATABASES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Database is protected")
     if current_type != "full":
-        if accounts.find_full_owner(database, exclude_username=username):
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "Database already has a full-access account",
-            )
-        accounts.transfer_ownership(database, username)
-        accounts.grant_for_type(database, username, "full")
         db.run(
             "UPDATE managed_users SET account_type = 'full' WHERE username = %s",
             (username,),
         )
+        accounts.sync_database(database)
     return ManagedUser(
         username=username,
         database=database,
         account_type="full",
+        is_owner=accounts.database_owner(database) == username,
     )
 
 
@@ -166,21 +154,13 @@ def delete_user(
 ) -> OkResponse:
     username = check_name(username, "username")
     row = db.run(
-        "SELECT database_name, account_type FROM managed_users WHERE username = %s",
+        "SELECT database_name FROM managed_users WHERE username = %s",
         (username,),
     )
     if not row:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
 
-    database, account_type = row[0]
-    role = sql.Identifier(username)
-    if db.run("SELECT 1 FROM pg_database WHERE datname = %s", (database,)):
-        if account_type == "full":
-            accounts.transfer_ownership(
-                database, config.PGUSER, from_user=username
-            )
-        db.run(sql.SQL("DROP OWNED BY {}").format(role), dbname=database)
-    db.run(sql.SQL("DROP ROLE IF EXISTS {}").format(role))
-    db.run("DELETE FROM managed_users WHERE username = %s", (username,))
+    database = row[0][0]
+    accounts.remove_account(database, username)
     pgbouncer.sync()
     return OkResponse(ok=True)

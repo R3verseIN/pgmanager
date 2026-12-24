@@ -131,6 +131,81 @@ def test_new_user_can_create_tables(api: APIClient):
         assert api.delete(f"/api/databases/{database}").status_code == 200
 
 
+def test_full_accounts_share_ownership_and_promote_on_delete(api: APIClient):
+    database = unique("db")
+    owner = unique("owner")
+    member = unique("member")
+    password = "secret123"
+
+    def connect_as(username: str):
+        deadline = time.monotonic() + 20
+        last_error: BaseException | None = None
+        while time.monotonic() < deadline:
+            try:
+                return psycopg2.connect(
+                    host="pgbouncer",
+                    port=6432,
+                    dbname=database,
+                    user=username,
+                    password=password,
+                    connect_timeout=3,
+                    sslmode="require",
+                )
+            except psycopg2.Error as exc:
+                last_error = exc
+                time.sleep(1)
+        pytest.fail(f"PgBouncer never accepted {username}: {last_error}")
+
+    assert api.post("/api/databases", {"name": database}).status_code == 201
+    try:
+        for username in (owner, member):
+            response = api.post(
+                "/api/users",
+                {
+                    "username": username,
+                    "password": password,
+                    "database": database,
+                    "account_type": "full",
+                },
+            )
+            assert response.status_code == 201, response.text
+
+        users = {item["username"]: item for item in api.get("/api/users").json()}
+        assert users[owner]["is_owner"] is True
+        assert users[member]["is_owner"] is False
+
+        connection = connect_as(owner)
+        with connection.cursor() as cursor:
+            cursor.execute("CREATE TABLE owner_probe (id integer)")
+        connection.commit()
+        connection.close()
+
+        connection = connect_as(member)
+        with connection.cursor() as cursor:
+            cursor.execute("ALTER TABLE owner_probe ADD COLUMN note text")
+            cursor.execute("INSERT INTO owner_probe (id) VALUES (1)")
+            cursor.execute("SELECT count(*) FROM owner_probe")
+            assert cursor.fetchone() == (1,)
+            cursor.execute("DROP TABLE owner_probe")
+        connection.commit()
+        connection.close()
+
+        assert api.delete(f"/api/users/{owner}").status_code == 200
+        users = {item["username"]: item for item in api.get("/api/users").json()}
+        assert users[member]["is_owner"] is True
+
+        connection = connect_as(member)
+        with connection.cursor() as cursor:
+            cursor.execute("CREATE TABLE promoted_probe (id integer)")
+            cursor.execute("DROP TABLE promoted_probe")
+        connection.commit()
+        connection.close()
+    finally:
+        for username in (owner, member):
+            api.delete(f"/api/users/{username}")
+        api.delete(f"/api/databases/{database}")
+
+
 def test_table_preview_lists_tables_and_reads_rows(api: APIClient):
     database = unique("db")
     username = unique("usr")

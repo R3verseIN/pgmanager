@@ -1,4 +1,4 @@
-"""Managed database account types: full (owner), app (DML), readonly."""
+"""Managed database account types: full (owner/members), app (DML), readonly."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Literal
 
 from psycopg2 import sql
 
-from .. import db
+from .. import config, db
 
 AccountType = Literal["full", "app", "readonly"]
 
@@ -23,19 +23,17 @@ _KIND_VERBS = {
 def _default_privileges(
     database: str,
     username: str,
-    owner_username: str | None,
+    owner: str,
     privileges: str,
     objects: str,
 ) -> None:
     # privileges/objects are internal constants chosen by grant_for_type.
-    for_role = (
-        sql.SQL(" FOR ROLE {}").format(sql.Identifier(owner_username))
-        if owner_username
-        else sql.SQL("")
-    )
     db.run(
-        sql.SQL("ALTER DEFAULT PRIVILEGES{} IN SCHEMA public GRANT {} ON {} TO {}").format(
-            for_role,
+        sql.SQL(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public "
+            "GRANT {} ON {} TO {}"
+        ).format(
+            sql.Identifier(owner),
             sql.SQL(privileges),
             sql.SQL(objects),
             sql.Identifier(username),
@@ -48,16 +46,16 @@ def grant_for_type(
     database: str,
     username: str,
     account_type: str,
-    owner_username: str | None = None,
+    owner: str,
 ) -> None:
+    if account_type == "full":
+        raise ValueError("Full accounts are handled by sync_database")
     role = sql.Identifier(username)
     db.run(
         sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
             sql.Identifier(database), role
         )
     )
-    if account_type == "full":
-        return
     if account_type == "app":
         db.run(
             sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(role),
@@ -76,11 +74,11 @@ def grant_for_type(
             dbname=database,
         )
         _default_privileges(
-            database, username, owner_username,
+            database, username, owner,
             "SELECT, INSERT, UPDATE, DELETE", "TABLES",
         )
         _default_privileges(
-            database, username, owner_username, "USAGE, SELECT", "SEQUENCES"
+            database, username, owner, "USAGE, SELECT", "SEQUENCES"
         )
         return
     if account_type == "readonly":
@@ -92,7 +90,7 @@ def grant_for_type(
             sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA public TO {}").format(role),
             dbname=database,
         )
-        _default_privileges(database, username, owner_username, "SELECT", "TABLES")
+        _default_privileges(database, username, owner, "SELECT", "TABLES")
         return
     raise ValueError(f"Unknown account type: {account_type!r}")
 
@@ -171,41 +169,76 @@ def transfer_ownership(
         )
 
 
-def find_full_owner(database: str, exclude_username: str | None = None) -> str | None:
-    if exclude_username is not None:
-        rows = db.run(
-            "SELECT username FROM managed_users WHERE database_name = %s "
-            "AND account_type = 'full' AND username <> %s",
-            (database, exclude_username),
-        )
-    else:
-        rows = db.run(
-            "SELECT username FROM managed_users WHERE database_name = %s "
-            "AND account_type = 'full'",
-            (database,),
-        )
-    return str(rows[0][0]) if rows else None
-
-
-def apply_existing_users(database: str, owner_username: str) -> None:
+def database_owner(database: str) -> str:
     rows = db.run(
-        "SELECT username, account_type FROM managed_users WHERE database_name = %s "
-        "AND username <> %s",
-        (database, owner_username),
-    )
-    for username, account_type in rows:
-        grant_for_type(database, username, account_type, owner_username=owner_username)
-
-
-def regrant_after_restore(database: str) -> None:
-    rows = db.run(
-        "SELECT username, account_type FROM managed_users WHERE database_name = %s",
+        """
+        SELECT r.rolname
+        FROM pg_database d
+        JOIN pg_roles r ON r.oid = d.datdba
+        WHERE d.datname = %s
+        """,
         (database,),
     )
-    full_owner = next((u for u, t in rows if t == "full"), None)
-    if full_owner is not None:
-        transfer_ownership(database, full_owner)
+    if not rows:
+        raise ValueError(f"Database not found: {database}")
+    return str(rows[0][0])
+
+
+def sync_database(database: str) -> None:
+    """Make database permissions match managed_users and actual ownership.
+
+    One full account owns the database; every other full account is a member
+    of that owner role. App and readonly accounts are re-granted against the
+    real owner so future objects inherit the right privileges.
+    """
+    owner = database_owner(database)
+    rows = db.run(
+        "SELECT username, account_type FROM managed_users "
+        "WHERE database_name = %s ORDER BY username",
+        (database,),
+    )
+    full_accounts = [username for username, kind in rows if kind == "full"]
+    if full_accounts and owner not in full_accounts:
+        owner = full_accounts[0]
+        transfer_ownership(database, owner)
     for username, account_type in rows:
-        grant_for_type(
-            database, username, account_type, owner_username=full_owner
+        if account_type == "full":
+            if username != owner:
+                db.run(
+                    sql.SQL("GRANT {} TO {}").format(
+                        sql.Identifier(owner), sql.Identifier(username)
+                    )
+                )
+        else:
+            grant_for_type(database, username, account_type, owner)
+
+
+def restore_access(database: str, previous_owner: str | None) -> None:
+    if previous_owner is not None and database_owner(database) != previous_owner:
+        transfer_ownership(database, previous_owner)
+    sync_database(database)
+
+
+def remove_account(database: str, username: str) -> None:
+    database_exists = bool(
+        db.run("SELECT 1 FROM pg_database WHERE datname = %s", (database,))
+    )
+    ownership_changed = False
+    if database_exists and database_owner(database) == username:
+        rows = db.run(
+            "SELECT username FROM managed_users "
+            "WHERE database_name = %s AND account_type = 'full' "
+            "AND username <> %s ORDER BY username",
+            (database, username),
         )
+        replacement = str(rows[0][0]) if rows else config.PGUSER
+        transfer_ownership(database, replacement, from_user=username)
+        ownership_changed = True
+
+    role = sql.Identifier(username)
+    if database_exists:
+        db.run(sql.SQL("DROP OWNED BY {}").format(role), dbname=database)
+    db.run(sql.SQL("DROP ROLE IF EXISTS {}").format(role))
+    db.run("DELETE FROM managed_users WHERE username = %s", (username,))
+    if ownership_changed:
+        sync_database(database)

@@ -462,7 +462,9 @@ def test_restore_decrypts_encrypted_backup_successfully(backup_env, monkeypatch)
     monkeypatch.setattr(db, "run", lambda *args, **kwargs: [])
     captured: list[bytes] = []
     monkeypatch.setattr(restore, "_run_sql_restore", lambda database, path, progress: captured.append(path.read_bytes()))
-    monkeypatch.setattr(restore.accounts, "regrant_after_restore", lambda database: None)
+    monkeypatch.setattr(
+        restore.accounts, "restore_access", lambda database, previous_owner: None
+    )
     monkeypatch.setattr(restore.pgbouncer, "sync", lambda: None)
     monkeypatch.setattr(restore.pgbouncer, "disable_database", lambda database: None)
     monkeypatch.setattr(restore.pgbouncer, "kill_database", lambda database: None)

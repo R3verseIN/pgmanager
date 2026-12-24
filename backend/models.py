@@ -41,6 +41,7 @@ class ManagedUser(BaseModel):
     username: str
     database: str
     account_type: AccountType
+    is_owner: bool
 
 
 class CreateUserRequest(BaseModel):

@@ -98,8 +98,13 @@ def restore_env(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         restore.accounts,
-        "regrant_after_restore",
-        lambda database: events.append(("regrant", database)),
+        "database_owner",
+        lambda database: "pgmanager",
+    )
+    monkeypatch.setattr(
+        restore.accounts,
+        "restore_access",
+        lambda database, previous_owner: events.append(("regrant", database)),
     )
     monkeypatch.setattr(
         restore,

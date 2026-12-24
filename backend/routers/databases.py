@@ -61,7 +61,16 @@ def delete_database(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Database not found")
 
     users = db.run(
-        "SELECT username FROM managed_users WHERE database_name = %s", (name,)
+        """
+        SELECT u.username
+        FROM managed_users u
+        LEFT JOIN pg_database d ON d.datname = u.database_name
+        LEFT JOIN pg_roles r ON r.oid = d.datdba
+        WHERE u.database_name = %s
+        ORDER BY COALESCE(u.account_type = 'full' AND r.rolname = u.username, false),
+                 u.username
+        """,
+        (name,),
     )
     db.run(
         """

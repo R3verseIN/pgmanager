@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from backend import auth, config, db
-from backend.services import jobs, pgbouncer
+from backend.services import accounts, jobs, pgbouncer
 from backend.services.backup import errors as backup_errors
 from backend.services.backup import operations, restore, schedules, storage
 
@@ -166,7 +166,7 @@ def test_delete_database_removes_linked_accounts(authed_client, monkeypatch):
         text = str(query)
         if "SELECT 1 FROM pg_database" in text:
             return [("1",)]
-        if "managed_users WHERE database_name" in text:
+        if "managed_users" in text and "u.database_name" in text:
             return [("appuser",)]
         return []
 
@@ -548,6 +548,89 @@ def test_create_user_rejects_protected_database(authed_client, monkeypatch, data
     assert response.status_code == 400
     assert response.json() == {"detail": "Database is protected"}
     assert calls == []
+
+
+def test_list_users_reports_owner(authed_client, monkeypatch):
+    def fake_run(query, params=None, **kwargs):
+        assert "pg_database" in str(query)
+        return [
+            ("alice", "appdb", "full", True),
+            ("bob", "appdb", "full", False),
+            ("carol", "appdb", "app", False),
+        ]
+
+    monkeypatch.setattr(db, "run", fake_run)
+
+    response = authed_client.get("/api/users")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"username": "alice", "database": "appdb", "account_type": "full", "is_owner": True},
+        {"username": "bob", "database": "appdb", "account_type": "full", "is_owner": False},
+        {"username": "carol", "database": "appdb", "account_type": "app", "is_owner": False},
+    ]
+
+
+def test_create_user_allows_second_full_account(authed_client, monkeypatch):
+    calls: list[str] = []
+    synced: list[str] = []
+
+    def fake_run(query, params=None, **kwargs):
+        text = str(query)
+        calls.append(text)
+        if "SELECT 1 FROM pg_database" in text:
+            return [("1",)]
+        if "SELECT 1 FROM pg_roles" in text:
+            return []
+        return []
+
+    monkeypatch.setattr(db, "run", fake_run)
+    monkeypatch.setattr(accounts, "sync_database", lambda database: synced.append(database))
+    monkeypatch.setattr(accounts, "database_owner", lambda database: "alice")
+    monkeypatch.setattr(pgbouncer, "sync", lambda: None)
+
+    response = authed_client.post(
+        "/api/users",
+        json={
+            "username": "bob",
+            "password": "secret",
+            "database": "appdb",
+            "account_type": "full",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["is_owner"] is False
+    assert synced == ["appdb"]
+    assert any("INSERT INTO managed_users" in text for text in calls)
+
+
+def test_make_full_access_allows_existing_owner(authed_client, monkeypatch):
+    calls: list[str] = []
+    synced: list[str] = []
+
+    def fake_run(query, params=None, **kwargs):
+        text = str(query)
+        calls.append(text)
+        if "SELECT database_name, account_type FROM managed_users" in text:
+            return [("appdb", "app")]
+        return []
+
+    monkeypatch.setattr(db, "run", fake_run)
+    monkeypatch.setattr(accounts, "sync_database", lambda database: synced.append(database))
+    monkeypatch.setattr(accounts, "database_owner", lambda database: "alice")
+
+    response = authed_client.patch(
+        "/api/users/bob/access", json={"account_type": "full"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["is_owner"] is False
+    assert synced == ["appdb"]
+    assert any(
+        "UPDATE managed_users SET account_type = 'full'" in text
+        for text in calls
+    )
 
 
 def test_make_full_access_rejects_protected_database(authed_client, monkeypatch):

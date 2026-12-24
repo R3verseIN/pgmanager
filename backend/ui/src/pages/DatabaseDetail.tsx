@@ -14,6 +14,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { messageOf } from "../lib/errors";
 import AccountRow from "../components/accounts/AccountRow";
+import DeleteAccountDialog from "../components/accounts/DeleteAccountDialog";
 import BackupSection from "../components/backup/BackupSection";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import CreateDrawer from "../components/creation/CreateDrawer";
@@ -321,29 +322,8 @@ export default function DatabaseDetail() {
       </Tabs>
 
       {pendingDelete !== null && (
-        <ConfirmDialog
-          title="Delete account?"
-          description={
-            <>
-              The login{" "}
-              <InlineCode>
-                {pendingDelete.username}
-              </InlineCode>{" "}
-              will be removed. Applications using it will lose access
-              immediately.
-              {pendingDelete.account_type === "full" && (
-                <>
-                  {" "}This is the full-access account: ownership of{" "}
-                  <InlineCode>
-                    {pendingDelete.database}
-                  </InlineCode>{" "}
-                  and its tables returns to pgmanager, and the account loses the
-                  ability to create or change tables.
-                </>
-              )}
-            </>
-          }
-          confirmLabel="Delete account"
+        <DeleteAccountDialog
+          account={pendingDelete}
           busy={busy}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => void confirmDeleteUser()}

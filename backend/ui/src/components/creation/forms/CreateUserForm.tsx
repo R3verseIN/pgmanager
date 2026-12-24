@@ -185,7 +185,7 @@ export default function CreateUserForm({
           htmlFor="user-type"
           hint={
             accountType === "full"
-              ? "Can create and change tables."
+              ? "Full access, including creating and changing tables."
               : accountType === "app"
                 ? "Read and write data."
                 : "Read data only."

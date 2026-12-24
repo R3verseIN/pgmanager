@@ -16,10 +16,16 @@ import { useToast } from "../ui/Toast";
 
 import InlineCode from "../ui/InlineCode";
 const ACCOUNT_TYPE_LABELS = {
-  full: "Full access",
   app: "App access",
   readonly: "Read-only",
 } as const;
+
+function accountTypeLabel(user: ManagedUser): string {
+  if (user.account_type === "full") {
+    return user.is_owner ? "Owner" : "Full access";
+  }
+  return ACCOUNT_TYPE_LABELS[user.account_type];
+}
 
 interface AccountRowProps {
   user: ManagedUser;
@@ -35,13 +41,10 @@ export default function AccountRow({
   onDelete,
 }: AccountRowProps) {
   const toast = useToast();
-  const { users, setFullAccess } = useData();
+  const { setFullAccess } = useData();
   const [confirmingFull, setConfirmingFull] = useState(false);
   const [converting, setConverting] = useState(false);
   const database = encodeURIComponent(user.database);
-  const hasFullAccount = (users ?? []).some(
-    (item) => item.database === user.database && item.account_type === "full",
-  );
   const endpoints = connectionEndpoints();
   const primary = endpoints[0];
   if (primary === undefined) {
@@ -87,7 +90,7 @@ export default function AccountRow({
               {user.username}
             </p>
             <span className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[12px] leading-none font-medium text-zinc-400">
-              {ACCOUNT_TYPE_LABELS[user.account_type]}
+              {accountTypeLabel(user)}
             </span>
           </div>
           {showDatabase && (
@@ -99,7 +102,7 @@ export default function AccountRow({
             </Link>
           )}
         </div>
-        {user.account_type !== "full" && !hasFullAccount && (
+        {user.account_type !== "full" && (
           <button
             type="button"
             className={btnGhost}
@@ -144,10 +147,9 @@ export default function AccountRow({
           description={
             <>
               <InlineCode>{user.username}</InlineCode>{" "}
-              will become the owner of{" "}
-              <InlineCode>{user.database}</InlineCode>,
-              its tables and other objects. Ownership of existing objects moves
-              to this account, and it can then create, alter and drop tables.
+              will get full access to{" "}
+              <InlineCode>{user.database}</InlineCode>{" "}
+              and can create, alter and drop tables and other objects.
             </>
           }
           confirmLabel="Make full access"

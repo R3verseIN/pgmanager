@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import type { ManagedUser } from "../api/generated.schemas";
 import { messageOf } from "../lib/errors";
 import AccountRow from "../components/accounts/AccountRow";
-import ConfirmDialog from "../components/ui/ConfirmDialog";
+import DeleteAccountDialog from "../components/accounts/DeleteAccountDialog";
 import CreateDrawer from "../components/creation/CreateDrawer";
 import EmptyState from "../components/ui/EmptyState";
 import ErrorState from "../components/ui/ErrorState";
@@ -17,7 +17,6 @@ import { useData } from "../lib/data";
 import { btnPrimary, cardClass, inputClass, selectClass } from "../lib/ui";
 import { useCreateDrawer } from "../hooks/useCreateDrawer";
 
-import InlineCode from "../components/ui/InlineCode";
 const ALL_DATABASES = "";
 
 export default function UsersPage() {
@@ -161,29 +160,8 @@ export default function UsersPage() {
       )}
 
       {pendingDelete !== null && (
-        <ConfirmDialog
-          title="Delete account?"
-          description={
-            <>
-              The login{" "}
-              <InlineCode>
-                {pendingDelete.username}
-              </InlineCode>{" "}
-              will be removed. Applications using it will lose access
-              immediately.
-              {pendingDelete.account_type === "full" && (
-                <>
-                  {" "}This is the full-access account: ownership of{" "}
-                  <InlineCode>
-                    {pendingDelete.database}
-                  </InlineCode>{" "}
-                  and its tables returns to pgmanager, and the account loses the
-                  ability to create or change tables.
-                </>
-              )}
-            </>
-          }
-          confirmLabel="Delete account"
+        <DeleteAccountDialog
+          account={pendingDelete}
           busy={busy}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => void confirmDelete()}

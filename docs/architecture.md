@@ -39,7 +39,7 @@ A self-signed certificate is generated into the data volume on first boot (via `
 
 ## User and database creation
 
-Creating an account validates names, creates a login role, grants `CONNECT` on the database and `USAGE` on `public` plus read/write on existing and future tables, records the assignment in `managed_users`, and regenerates PgBouncer's HBA rules. Deleting a database terminates connections, drops it and its linked accounts, then regenerates HBA rules. System databases (`postgres`, `template0`, `template1`, `pgmanager`) are protected.
+Creating an account validates names, creates a login role, records the assignment in `managed_users`, and regenerates PgBouncer's HBA rules. Exactly one account owns each database; additional full-access accounts are members of that owner role, while app and readonly accounts are granted read/write or read-only privileges on existing and future tables. The owner is read from PostgreSQL (`pg_database.datdba`) rather than stored separately. Deleting the owner transfers ownership to another full-access account when one exists, otherwise back to pgmanager. Deleting a database terminates connections, drops it and its linked accounts, then regenerates HBA rules. System databases (`postgres`, `template0`, `template1`, `pgmanager`) are protected.
 
 ## Table preview
 

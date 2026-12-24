@@ -231,6 +231,11 @@ def _restore_into(
     elif target_exists:
         raise BackupConflictError(f"Database '{target_database}' already exists")
 
+    previous_owner = (
+        accounts.database_owner(target_database)
+        if replace_existing and target_exists
+        else None
+    )
     created = False
     try:
         gate.block_database(target_database, exists=target_exists)
@@ -244,7 +249,7 @@ def _restore_into(
         created = True
         _run_sql_restore(target_database, tmp_path, progress)
         if replace_existing:
-            accounts.regrant_after_restore(target_database)
+            accounts.restore_access(target_database, previous_owner)
             try:
                 pgbouncer.sync()
             except Exception as cause:

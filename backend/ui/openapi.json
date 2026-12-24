@@ -760,6 +760,10 @@
             "title": "Database",
             "type": "string"
           },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -768,7 +772,8 @@
         "required": [
           "username",
           "database",
-          "account_type"
+          "account_type",
+          "is_owner"
         ],
         "title": "ManagedUser",
         "type": "object"
